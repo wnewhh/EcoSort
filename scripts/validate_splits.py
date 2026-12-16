@@ -1,6 +1,7 @@
 """验证覆盖、内容、分组、分层统计及可复现性。"""
 
 from collections import Counter
+from auto_four import automatic, mapped
 from itertools import combinations
 
 from common import (
@@ -115,8 +116,27 @@ def validate(a):
     confirmed = META / "confirmed.csv"
     if seal.exists() and info.get("confirmed_sha256"):
         require(digest(confirmed) == info["confirmed_sha256"], "四类标注发生变化")
+    auto = automatic(Path("."), info)
+    if auto:
+        categories = read(a.config)["categories"]
+        derived = {
+            r["sha256"]: mapped(r, categories)
+            for part in parts.values()
+            for r in part
+            if mapped(r, categories)
+        }
+        counts = coverage(parts, derived)
+        if seal.exists():
+            require(info.get("auto_four_counts") == counts, "自动标签统计不一致")
+        info["auto_four_counts"] = counts
+        info["auto_four_sha256"] = digest(META / "auto_four.json")
     freeze = getattr(a, "freeze_reviewed", False)
     if a.seal or freeze:
+        if auto:
+            require(
+                all(set(categories) == set(c) for c in counts.values()),
+                "各分区必须覆盖四类",
+            )
         if confirmed.exists():
             labels = dict(entries(confirmed, ["sha256", "category"]))
             categories = set(read(a.config)["categories"])

@@ -260,10 +260,7 @@ def main():
     names, items = select(a.root, splits(a.root, a.pilot), a.task)
     for split, rows in items.items():
         if len(set(i for _, i in rows)) != len(names):
-            raise ValueError(
-                split
-                + " 类别不完整，四分类需 metadata/confirmed.csv，经人工确认后再训练"
-            )
+            raise ValueError(split + " 类别不完整，请核对数据来源和四分类标签")
         if a.pilot:
             # 每类固定抽取少量图片，仅验证训练流程
             rng = random.Random(CFG["seed"])
@@ -290,6 +287,7 @@ def main():
     else:
         out.mkdir(parents=True)
     print(out, flush=True)
+    auto_file = a.root / "metadata/auto_four.json"
     manifest = dict(
         config=CFG,
         options=dict(
@@ -306,6 +304,8 @@ def main():
         report=digest(a.root / "splits/split_report.json"),
         samples={k: [[r["sha256"], i] for r, i in v] for k, v in items.items()},
     )
+    if a.task == "four" and auto_file.exists():
+        manifest["auto_four"] = read(auto_file)
     f = out / "experiment.json"
     if a.resume:
         if read(f) != manifest:

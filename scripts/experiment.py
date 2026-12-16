@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 from common import ROOT, CONFIG, read, digest
 from groups import entries
+from auto_four import automatic, mapped
 
 CFG = read(ROOT / "configs/train.yaml")
 RULES = read(CONFIG)
@@ -92,18 +93,26 @@ def verify(root, row):
 
 
 def select(root, parts, task):
-    """保留原始细类。上海四类只接收按哈希逐张确认的目标。"""
+    """保留原始细类。四分类区分来源规则和人工真值。"""
     names = (
         sorted(r["original_class"] for r in RULES["rules"] if r["source"] == "kaggle")
         if task == "fine"
         else RULES["categories"]
     )
     labels = {}
+    auto = False
     if task == "four":
         report = read(root / "splits/split_report.json")
-        if report["status"] in ("sealed", "reviewed") and (
-            not report.get("confirmed_sha256")
-            or report["confirmed_sha256"] != digest(root / "metadata/confirmed.csv")
+        auto = automatic(root, report)
+        if auto:
+            print("上海四分类使用条件映射标签，非人工真值")
+        if (
+            not auto
+            and report["status"] in ("sealed", "reviewed")
+            and (
+                not report.get("confirmed_sha256")
+                or report["confirmed_sha256"] != digest(root / "metadata/confirmed.csv")
+            )
         ):
             raise ValueError("四分类需要封存前确认标签，并保持标签版本一致")
         for sha, label in entries(
@@ -123,7 +132,7 @@ def select(root, parts, task):
                     continue
                 label = r["original_labels"][0]
             else:
-                label = labels.get(r["sha256"])
+                label = mapped(r, names) if auto else labels.get(r["sha256"])
                 if not label:
                     continue
             out.append((r, names.index(label)))
@@ -136,7 +145,9 @@ if __name__ == "__main__":
     root = parser().parse_args().root.resolve()
     data = splits(root, True)
     select(root, data, "fine")
-    if (root / "metadata/confirmed.csv").exists():
+    if (root / "metadata/confirmed.csv").exists() or (
+        root / "metadata/auto_four.json"
+    ).exists():
         select(root, data, "four")
     else:
         print("尚无上海四分类确认表")

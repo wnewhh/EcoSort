@@ -53,6 +53,8 @@ def receive(inbox):
     ):
         raise ValueError("清洗文件已变化")
     f = inbox / "four_decisions.json"
+    if f.is_file() and (META / "auto_four.json").exists():
+        raise ValueError("自动映射已启用，请只导入分组 reviews.csv")
     r = inbox / "reviews.csv"
     if not f.is_file() and not r.is_file():
         raise ValueError("请将审核导出结果放入 " + str(inbox))
