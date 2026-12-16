@@ -2,6 +2,10 @@
 AI-powered smart waste classification system based on deep learning, transfer learning and YOLO object detection.
 
 
+## 第二阶段训练与自采准备
+
+[AutoDL 操作、三模型比较、YOLO11n 和自采标注](docs/training.md) · [仅限小样本验证的试跑记录](docs/pilot.csv)
+
 ## 第一阶段数据工程
 
 面向 AutoDL Ubuntu 的图像数据准备工具。只使用 CPU，兼容 Python 3.8.10。保留现有 PyTorch 2.0.0 和 CUDA 11.8，不运行训练。仓库仅保存源码、配置、依赖、测试与文档。

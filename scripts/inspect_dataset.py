@@ -63,7 +63,11 @@ def inspect(raw, cfg):
             if source != "roboflow" and (source, d.name.casefold()) not in lookup:
                 unknown.add(str(d))
     for folder in raw.iterdir():
-        if folder.is_dir() and folder.name not in sources:
+        if (
+            folder.is_dir()
+            and folder.name not in sources
+            and not any(key[0] == folder.name for key in lookup)
+        ):
             unknown.add(str(folder))
     rf = raw / "roboflow"
     if rf.exists() and any(rf.iterdir()):

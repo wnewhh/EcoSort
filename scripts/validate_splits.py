@@ -95,7 +95,21 @@ def validate(a):
                 digest(Path(row["annotation"])) == row["annotation_hash"],
                 "原始标注变化",
             )
+    confirmed = META / "confirmed.csv"
+    if seal.exists() and info.get("confirmed_sha256"):
+        require(digest(confirmed) == info["confirmed_sha256"], "四类标注发生变化")
     if a.seal:
+        if confirmed.exists():
+            labels = dict(entries(confirmed, ["sha256", "category"]))
+            categories = set(read(a.config)["categories"])
+            for name, part in parts.items():
+                available = {
+                    labels.get(r["sha256"])
+                    for r in part
+                    if r["task"] == "classification"
+                }
+                require(categories <= available, name + " 未覆盖四类，请检查人工标注")
+            info["confirmed_sha256"] = digest(confirmed)
         known = {path for path, _ in entries(MANUAL, ["path", "group_id"])}
         require(
             known == {x["path"] for x in read(CLEAN / "manifest.json")},

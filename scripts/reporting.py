@@ -39,7 +39,7 @@ def report(rows, s, cfg):
         f"64 位 pHash 距离 ≤ {s['distance']} 的候选 {len(pairs)} 对，其中跨来源或标签 {s['cross_label_pairs']} 对。相似不代表重复，未自动删除近似图。",
         f"未知目录 {read(META / 'inspection.json')['unknown_dirs']}。格式或尺寸告警 {sum(bool(x['flags']) for x in rows)} 张。",
     ]
-    for src in ("kaggle", "realwaste", "roboflow"):
+    for src in ("kaggle", "realwaste", "roboflow", "supplement"):
         subset = [r for r in rows if r["source"] == src]
         raw = [r for r in rows + bad if r["source"] == src]
         if not raw:
@@ -110,6 +110,7 @@ def report(rows, s, cfg):
                     "kaggle": "#18796b",
                     "realwaste": "#345d96",
                     "roboflow": "#a55a27",
+                    "supplement": "#9c2542",
                 }[row["source"]],
             )
         draw.text((940, y), str(row["kept"]), font=font, fill="#16383b")
