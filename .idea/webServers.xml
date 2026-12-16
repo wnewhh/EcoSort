@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="WebServers">
+    <option name="servers">
+      <webServer id="c7206abd-3d9c-4961-bbd4-50e2dc7da884" name="AutoDL">
+        <fileTransfer rootFolder="/root/autodl-tmp" accessType="SFTP" host="connect.westc.seetacloud.com" port="16132" sshConfigId="4255195d-c121-4883-a213-1054610f7119" sshConfig="root@connect.westc.seetacloud.com:16132 password">
+          <advancedOptions>
+            <advancedOptions dataProtectionLevel="Private" passiveMode="true" shareSSLContext="true" />
+          </advancedOptions>
+        </fileTransfer>
+      </webServer>
+    </option>
+  </component>
+</project>
