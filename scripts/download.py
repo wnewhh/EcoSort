@@ -191,7 +191,17 @@ def download(name, cfg, local=None):
     )
     actual = digest(archive)
     if cfg.get("sha256", actual) != actual:
-        raise ValueError("归档与固定版本不一致，请核验来源后再更新配置")
+        from recover_archive import restore_upload
+
+        original_sha256 = actual
+        archive = cached(folder, filename, cfg["sha256"]) or restore_upload(
+            archive, folder, filename, cfg, actual
+        )
+        actual = digest(archive)
+        if actual != cfg["sha256"]:
+            raise SystemExit("归档发生变化，停止解压")
+    else:
+        original_sha256 = actual
     logging.info("正在解压到 %s", target)
     files = extract(archive, target)
     save(
@@ -200,6 +210,8 @@ def download(name, cfg, local=None):
             source=name,
             reference=cfg,
             sha256=actual,
+            input_sha256=original_sha256,
+            archive_path=str(archive),
             files=files,
             method="local_archive" if local else "download",
             registered_utc=datetime.now(timezone.utc).isoformat(),

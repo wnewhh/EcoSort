@@ -106,3 +106,17 @@ python scripts/validate_splits.py --seal
 ```
 
 若封存被拒绝，保留草案和具体原因。成功后保管好 splits/seal.json，后续实验另开目录。不得以任何方式使用测试集优化模型。到此停止。
+
+## 手动上传包的 SHA-256 不匹配
+
+先确认传输结束。原始 Kaggle v1 归档应为 250641573 字节，RealWaste 为 688545323 字节。执行以下命令可重新检查本地包，无需联网下载数据。
+
+```bash
+cd /root/autodl-tmp/EcoSort
+git pull --ff-only origin main
+/root/.virtualenvs/EcoSort/bin/python scripts/download.py kaggle --archive /root/autodl-tmp/EcoSort_Data/manual/garbage-classification.zip
+```
+
+如果上传文件过大，程序先检查有无完整缓存，再尝试定位原包前缀、后缀或跳过多出的整 MiB 块。configs 下的 .blocks 文件只包含定位用的短摘要。只有完整 SHA-256 校验通过才可解压。恢复副本在 archives/verified-* 下，manual 中的原件不会改写。
+
+若仍失败，在 Windows 下载文件所在目录的 PowerShell 中运行 `Get-FileHash .\garbage-classification.zip -Algorithm SHA256`，与 configs/datasets.yaml 中 kaggle.sha256 比对。电脑原件正确时用新文件名从头传输，避免追加到旧文件。原件本身不匹配时先核查来源和版本，切勿直接替换校验值。

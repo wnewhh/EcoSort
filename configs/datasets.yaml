@@ -2,10 +2,14 @@ root: /root/autodl-tmp/EcoSort_Data
 kaggle:
   slug: mostafaabla/garbage-classification
   version: 1
+  archive_bytes: 250641573
+  block_index: kaggle.blocks
   license: "Database: Open Database, Contents: © Original Authors"
   sha256: bf0255312ae3c7db71f38af7faf51b720a9279391c69c2d185b442012b93544d
 realwaste:
   url: https://archive.ics.uci.edu/static/public/908/realwaste.zip
+  archive_bytes: 688545323
+  block_index: realwaste.blocks
   doi: 10.24432/C5SS4G
   license: "UCI: CC BY 4.0 | archive README: CC BY-NC-SA 4.0 (unresolved)"
   sha256: 1ede08b32358ee62065bcc1c8cb47a2ece04e8dff5b1fb53342bb8750895b2f3
