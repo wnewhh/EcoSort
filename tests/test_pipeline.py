@@ -8,10 +8,9 @@ from pathlib import Path
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from clean_dataset import deduplicate, examine
-from common import CONFIG, read, suggest
+from common import ROOT, CONFIG, read, suggest
 from duplicate_check import candidates
 from groups import build
 from split_dataset import allocate

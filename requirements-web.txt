@@ -1,0 +1,7 @@
+# 在已安装 requirements-train.txt 的环境中安装
+streamlit==1.40.1
+altair==5.4.1
+pyarrow==16.1.0
+numpy==1.24.4
+pandas==2.0.3
+Pillow==10.4.0

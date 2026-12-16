@@ -1,0 +1,53 @@
+#MainMenu,header,footer,[data-testid="stToolbar"]{display:none!important}
+.stApp{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;background:#f4f7f3}
+.block-container{max-width:1150px;padding:22px 32px 48px}
+[data-testid="stVerticalBlock"]{gap:.85rem}
+[data-testid="stVerticalBlockBorderWrapper"]{background:white;border-color:#e0e9e3!important;border-radius:20px!important}
+.top{display:flex;justify-content:space-between;align-items:center;color:#175748;margin-bottom:3px}
+.word{font:800 25px Arial;letter-spacing:-1px}.word span{background:#116b56;color:#cfed94;border-radius:12px;padding:4px 8px;margin-right:9px}
+.loc{font-size:13px;font-weight:500}
+.hero{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(115deg,#0c4438,#196b57);border-radius:22px;overflow:hidden;color:#fff;padding-left:34px}
+.hero img{width:39%;margin-bottom:-2px;object-fit:contain;align-self:flex-end}
+.hero b{font-size:clamp(24px,3.2vw,34px);font-weight:700;letter-spacing:1px}.hero em{color:#d0f39e;font-style:normal}
+.hero small{display:block;margin-bottom:10px;letter-spacing:2px;color:#bde6ce;font:600 11px Arial;letter-spacing:2px}
+.hero p{color:#d9eee5;font-size:14px;margin:8px 0 0}
+.section{font-size:18px;font-weight:700;color:#163f35;margin:0 0 1px}
+.section span{font:700 12px Arial;color:#138064;background:#e6f5eb;border-radius:8px;margin-right:9px;padding:6px 8px;vertical-align:2px}
+.note{font-size:13px;color:#5d726c;line-height:1.75}
+.empty{text-align:center;color:#507568;background:repeating-radial-gradient(circle at center,#f6faf7,#f6faf7 36px,#e8f1e9 37px,#f6faf7 38px);border-radius:14px;padding:25px 8px}
+.empty strong{font-size:17px;color:#184639;display:block;padding:6px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}
+.guide{padding:17px 16px;border-radius:16px;background:white;border:1px solid #e3ebe4;display:flex;align-items:center;gap:12px}
+.guide b{font-size:16px;display:block;margin-bottom:4px}
+.guide small{font-size:12px;line-height:1.65;color:#536761}
+.pill{border-radius:12px;padding:14px 16px;line-height:1.8;font-size:14px;margin-bottom:6px}
+.pill strong{font-size:23px;display:block}
+.bar{height:8px;border-radius:6px;background:#edf1ed;margin:4px 0 11px;overflow:hidden}
+.bar div{height:100%;border-radius:6px}
+.stButton button{border-radius:12px}
+[data-testid="stFileUploaderDropzone"]{border:1px dashed #93b8a5;border-radius:13px;padding:20px;background:#f4faf6}
+[data-testid="stImage"] img{border-radius:13px;max-height:380px;object-fit:contain}
+@media(max-width:800px){.cards{grid-template-columns:1fr 1fr}.hero{padding:21px}.hero img{width:35%;margin-right:-16px;margin-bottom:-21px}.block-container{padding:16px}.guide{padding:12px 8px;gap:6px}.loc{font-size:11px}.hero p{font-size:12px}}
+@media(max-width:500px){.hero img{display:none}.hero b{font-size:25px}.guide svg{width:30px}.guide b{font-size:14px}}
+.block-container > [data-testid="stVerticalBlockBorderWrapper"],[data-testid="stColumn"] > [data-testid="stVerticalBlockBorderWrapper"]{background:transparent}
+div[data-testid="stVerticalBlockBorderWrapper"]:not([style*="border:"]){background:transparent}
+[data-testid="stVerticalBlockBorderWrapper"]:has(>div>div>div .section):not(:has(.hero)):not(:has(.cards)){background:white}
+.top{margin:3px 0 18px}.hero{margin-bottom:12px}
+.stRadio [role="radiogroup"]{gap:6px;margin:2px 0 10px}
+.stRadio [role="radiogroup"] label{margin:0!important;border-radius:10px;padding:7px 17px;background:#eaf1ed;color:#4e635c}
+.stRadio [role="radiogroup"] label>div:first-child{display:none}
+.stRadio [role="radiogroup"] label:has(input:checked){background:#14644f;color:#fff}
+.stRadio [role="radiogroup"] label:has(input:focus-visible){outline:2px solid #a4c274}
+.stRadio [role="radiogroup"] label p{font-size:14px}
+.section{margin-bottom:12px}.cards{margin-bottom:14px}
+.stMarkdown a,.stMarkdown a:visited{color:#08765c;font-size:13px;text-underline-offset:3px}
+[data-testid="stFileUploaderDropzone"] button{font-size:0}
+[data-testid="stFileUploaderDropzone"] button:after{content:"选择图片";font-size:14px}
+[data-testid="stFileUploaderDropzone"] span:not([data-testid]){font-size:0}
+[data-testid="stFileUploaderDropzoneInstructions"] span:not([data-testid]):not(:has(svg)):after{content:"将图片拖到这里";font-size:15px}
+@media(max-width:500px){.stRadio [role="radiogroup"] label{padding:6px 11px}}
+.stRadio [role="radiogroup"] label:has(input:checked) p{color:white!important}
+[data-testid="stFileUploaderDropzone"] button{white-space:nowrap;min-width:94px}
+[data-testid="stFileUploaderDropzoneInstructions"] small{font-size:0}
+[data-testid="stFileUploaderDropzoneInstructions"] small:after{content:"JPG / PNG / WebP · 最大 12 MB";font-size:12px}
+[data-testid="stFileUploaderDropzoneInstructions"] span:has(svg):after{display:none}

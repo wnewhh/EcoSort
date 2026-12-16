@@ -1,0 +1,22 @@
+basis: 上海市生活垃圾分类投放指引（2024版）
+categories:
+  可回收物:
+    color: '#256ab6'
+    examples: 纸箱、饮料瓶、旧衣物
+    tip: 核实材质后倒空、清洁、晾干，纸箱压平。受污染或装过危险物质时请另行确认。
+    items: [Can, HDPE, PET_Bottle, Plastic_bottle, Glass_bottle, Cardboard, Shoe, Clothing, Food_can, Paper, Glass_jar]
+  有害垃圾:
+    color: '#c74746'
+    examples: 废药品、废荧光灯管
+    tip: 确认为废药品等有害垃圾后，保留包装，单独投放至有害垃圾收集点。电池须先确认类型。
+    items: [Medicine, Nail_polish, Insecticide]
+  湿垃圾:
+    color: '#935831'
+    examples: 香蕉皮、果核、剩饭
+    tip: 确认为易腐食物残余后，去除包装并沥干水分，分开投放包装袋。
+    items: [Banana_peel, Apple_core, Food_waste]
+  干垃圾:
+    color: '#48535e'
+    examples: 用过的纸巾、烟蒂
+    tip: 确认不属于可回收物、有害垃圾或湿垃圾后，投入干垃圾容器。
+    items: [Tissue, Cigarette]

@@ -1,6 +1,10 @@
 # EcoSort
 AI-powered smart waste classification system based on deep learning, transfer learning and YOLO object detection.
 
+[网页演示、摄像头、Grad-CAM 与课程最终评估](docs/demo.md)
+
+![EcoSort 网页预览（临时测试环境）](docs/homepage.png)
+
 **当前 AutoDL 入口**　[公开数据自动分组封存、四分类训练与断点恢复](docs/v2.md)
 
 [检测增强版 · Grounding DINO + SAM 自动标注、跨来源查重、独立 YOLO11n 训练和推理](docs/detection_v2.md)
