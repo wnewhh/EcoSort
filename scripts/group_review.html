@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>EcoSort · 分组复核</title>
+<style>
+body{margin:0;font:16px system-ui;color:#163733;background:#f0f5f2}
+header,main,footer{padding:14px 4%}header,footer{background:white}
+h1{font-size:22px;margin:4px 0}p{margin:7px 0}nav{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+button,select,input{font:inherit;padding:8px;border:1px solid #96b6af;border-radius:6px;background:white;color:#154d40}
+button{cursor:pointer}button:disabled{opacity:.4}#apply,#out{background:#126852;color:white}
+section{display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:10px}
+article{background:white;padding:8px;border-radius:8px;overflow-wrap:anywhere;font-size:14px}
+img{width:100%;height:148px;object-fit:contain;cursor:zoom-in}input{width:88%;margin-top:6px}
+footer{position:sticky;bottom:0;border-top:1px solid #b3cdc6}
+strong{color:#a73f0d}dialog{width:min(740px,85%);overflow-wrap:anywhere}dialog img{height:60vh}
+</style>
+<header><h1>EcoSort · 近重复分组复核</h1>
+<p>先看跨标签组。逐张核对物品、划痕、角度和背景。点击图片放大。同类、同背景或哈希相同都不足以证明是同一物品。</p>
+<p>混合组可填本组临时编号。相同编号表示同物或近重复，不同编号表示确认不同。留空的图片不作判断。编号不写入物品分组表。</p>
+<nav><button id="prev">上一组</button><select id="list"></select><button id="next">下一组</button><button id="todo">下个待审组</button></nav>
+<p id="summary"></p><strong id="warn"></strong></header>
+<main><section id="grid"></section></main>
+<footer><nav><button id="apply">核对后提交编号</button><button id="same">整组确认同物或近重复</button><button id="reset">撤销本组新判断</button><button id="out">导出 reviews.csv</button></nav>
+<p id="progress"></p><small>切换前先提交编号。退出前务必导出 CSV。已导入的历史判断受到保护。跨标签疑点另记，导出不会更改类别。</small></footer>
+<dialog id="zoom"><button id="close">关闭</button><img id="big"><p id="path"></p></dialog>
+<script>
+const [version,groups,images,historyRows]=/*DATA*/;
+const el=id=>document.getElementById(id), key='EcoSort-groups-v1-'+JSON.stringify(version);
+let pos=0, state={},dirty=false;
+try{state=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+const total=groups.reduce((n,g)=>n+g.links.length,0);
+function decisions(g,values){
+ const rows=[];
+ if(values)for(const [a,b] of g.links){
+  if(values[a]&&values[b])rows.push([g.items[a][1],g.items[b][1],values[a]===values[b]?'same':'different']);
+ }
+ return rows;
+}
+function count(g){return decisions(g,state[g.id]).length}
+function update(){
+ const n=groups.reduce((k,g)=>k+count(g),0);
+ el('progress').textContent='历史已审 '+historyRows.length+' 对 · 本页新审 '+n+' 对 · 待审 '+(total-n)+' 对';
+}
+function show(n){
+ if(!groups.length)return;
+ if(dirty&&!confirm('未提交的编号将丢失，继续切换？')){el('list').value=pos;return}
+ dirty=false;pos=(n+groups.length)%groups.length;el('list').value=pos;
+ const g=groups[pos], values=state[g.id]||[];
+ el('summary').textContent='第 '+(pos+1)+' / '+groups.length+' 组 · '+g.items.length+' 张 · '+g.links.length+' 对 · 跨标签 '+g.cross+' 对 · 已提交 '+count(g)+' 对';
+ el('warn').textContent=g.blocked?'存在历史不同物品判断，请使用逐对复核页处理本组。':g.cross?'有跨标签候选，请重点检查主体及标注。':'';
+ el('same').disabled=el('apply').disabled=g.blocked;
+ el('grid').replaceChildren();
+ g.items.forEach(([label,path],i)=>{
+  const card=document.createElement('article'),img=new Image(),txt=document.createElement('div'),field=document.createElement('input');
+  img.src='data:image/jpeg;base64,'+images[path];img.title=path;
+  img.onclick=()=>{el('big').src=img.src;el('path').textContent=path;el('zoom').showModal()};
+  txt.textContent=(i+1)+' · '+label;field.placeholder='本组编号或留空';field.value=values[i]||'';field.disabled=g.blocked;
+  field.oninput=()=>dirty=true;
+  card.append(img,txt,field);el('grid').append(card);
+ });update();
+}
+function commit(values){
+ const g=groups[pos],rows=decisions(g,values);
+ if(values&&!rows.length){alert('没有可判断的候选对，请检查编号。');return}
+ const same=rows.filter(x=>x[2]==='same').length;
+ if(!confirm(values?'已逐张核实？本组同组 '+same+' 对，不同 '+(rows.length-same)+' 对。将替换本组本次判断。':'撤销本组本次判断？'))return;
+ if(values)state[g.id]=values;else delete state[g.id];
+ try{localStorage.setItem(key,JSON.stringify(state))}catch{alert('浏览器无法暂存，请及时导出。')}
+ dirty=false;show(pos);
+}
+groups.forEach((g,i)=>el('list').add(new Option((i+1)+' · '+g.items.length+' 张 · 跨标签 '+g.cross,i)));
+el('list').onchange=()=>show(Number(el('list').value));el('prev').onclick=()=>show(pos-1);el('next').onclick=()=>show(pos+1);
+el('todo').onclick=()=>{for(let i=1;i<=groups.length;i++){let n=(pos+i)%groups.length;if(count(groups[n])<groups[n].links.length)return show(n)}alert('本页已审完')};
+el('close').onclick=()=>el('zoom').close();
+el('apply').onclick=()=>commit(Array.from(document.querySelectorAll('article input'),x=>x.value.trim()));
+el('same').onclick=()=>{if(dirty||state[groups[pos].id]){alert('请先清空未提交编号或撤销当前组判断。');return}commit(groups[pos].items.map(()=>'1'))};
+el('reset').onclick=()=>commit(null);
+el('out').onclick=()=>{
+ if(dirty){alert('请先提交或撤销本组未保存的编号');return}
+ const rows=historyRows.concat(groups.flatMap(g=>decisions(g,state[g.id])));
+ const text=rows.map(row=>row.map(v=>'"'+v.replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFFa,b,decision\r\n'+text],{type:'text/csv;charset=utf-8'}));a.download='reviews.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+if(groups.length)show(0);else{el('summary').textContent='没有待审候选';document.querySelectorAll('button').forEach(b=>b.disabled=true);update()}
+</script></html>
