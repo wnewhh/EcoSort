@@ -3,6 +3,8 @@ AI-powered smart waste classification system based on deep learning, transfer le
 
 **当前 AutoDL 入口**　[公开数据自动分组封存、四分类训练与断点恢复](docs/v2.md)
 
+[检测增强版 · Grounding DINO + SAM 自动标注、跨来源查重、独立 YOLO11n 训练和推理](docs/detection_v2.md)
+
 ## 第二阶段训练与自采准备
 
 [AutoDL 操作、三模型比较、YOLO11n 和自采标注](docs/training.md) · [仅限小样本验证的试跑记录](docs/pilot.csv)

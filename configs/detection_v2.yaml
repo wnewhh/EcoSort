@@ -1,0 +1,82 @@
+# 保持前五个 ID 与基础版相同，后续按顺序编号。仅描述可见物品。
+classes:
+  Can: 易拉罐
+  HDPE: HDPE容器
+  PET_Bottle: PET瓶
+  Plastic_wrapper: 塑料包装
+  Tetrapak: 利乐包装
+  Bottle: 瓶子（材质未确认）
+  Battery: 电池
+  Paper_cup: 纸杯
+  Tissue: 纸巾
+  Banana_peel: 香蕉皮
+  Wire: 电线
+  Syringe: 注射器
+  Apple_core: 苹果核
+  Medicine: 药品
+  Medicine_wrapper: 药品包装
+  Mask: 口罩
+  Glove: 手套
+  Paper: 纸张
+  Plastic_bottle: 塑料瓶（树脂类型未知）
+  Glass_bottle: 玻璃瓶
+  Cardboard: 纸板箱
+  Shoe: 鞋
+  Clothing: 衣物
+  Cigarette: 烟蒂
+  Tube: 软管
+  Nail_polish: 指甲油
+  Insecticide: 杀虫剂
+  Food_can: 食品罐
+  Plastic_bag: 塑料袋
+  Food_waste: 食物残余
+  Plastic_cup: 塑料杯
+  Glass_jar: 玻璃罐
+  Bottle_cap: 瓶盖
+  Wrapper: 包装物
+# Roboflow 按 data.yaml 中的名字映射。其他非目标物不纳入训练。
+edith: {bottle: Bottle, battery: Battery, Paper Cup: Paper_cup, Tissue: Tissue, banana peel: Banana_peel, Electrical Wires: Wire, Syringe: Syringe}
+waste: {Paper: Paper, Can: Can, Apple Core: Apple_core, Banana Peel: Banana_peel, Facemask: Mask, Gloves: Glove, Medicine: Medicine, Medicine Wrapper: Medicine_wrapper, Plastic-Bottle: Plastic_bottle, Wrapper: Wrapper}
+taco:
+  Battery: Battery
+  Drink can: Can
+  Food Can: Food_can
+  Tissues: Tissue
+  Paper cup: Paper_cup
+  Normal paper: Paper
+  Glass bottle: Glass_bottle
+  Glass jar: Glass_jar
+  Corrugated carton: Cardboard
+  Shoe: Shoe
+  Cigarette: Cigarette
+  Single-use carrier bag: Plastic_bag
+  Food waste: Food_waste
+  Disposable plastic cup: Plastic_cup
+  Plastic bottle cap: Bottle_cap
+  Metal bottle cap: Bottle_cap
+  Other plastic wrapper: Plastic_wrapper
+  Other plastic bottle: Plastic_bottle
+  Clear plastic bottle: Plastic_bottle
+# 仅从原训练集按原始标签限定提示，不将整个大类强行指定为子类。
+prompts:
+  kaggle/Batteries: {battery: Battery}
+  kaggle/Clothes: {shirt: Clothing, pants: Clothing, dress: Clothing, jacket: Clothing}
+  kaggle/Shoes: {shoe: Shoe}
+  kaggle/Paper: {sheet of paper: Paper, newspaper: Paper}
+  kaggle/Cardboard: {cardboard box: Cardboard}
+  kaggle/Metal: {soda can: Can, food can: Food_can}
+  kaggle/Plastic: &plastic {plastic bottle: Plastic_bottle, plastic bag: Plastic_bag, plastic cup: Plastic_cup}
+  kaggle/Green-glass: &glass {glass bottle: Glass_bottle, glass jar: Glass_jar}
+  kaggle/Brown-glass: *glass
+  kaggle/White-glass: *glass
+  kaggle/Biological: &organic {banana peel: Banana_peel, apple core: Apple_core}
+  kaggle/Trash: {tissue paper: Tissue, cigarette butt: Cigarette, face mask: Mask}
+  realwaste/Glass: *glass
+  realwaste/Plastic: *plastic
+  realwaste/Food Organics: *organic
+  realwaste/Cardboard: {cardboard box: Cardboard}
+  realwaste/Paper: {sheet of paper: Paper}
+  supplement/pills: {pill: Medicine, blister pack: Medicine_wrapper}
+  supplement/ointment: {tube: Tube}
+  supplement/nail_polish: {nail polish bottle: Nail_polish}
+  supplement/insecticide: {insecticide spray can: Insecticide}
