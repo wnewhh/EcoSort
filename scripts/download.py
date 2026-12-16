@@ -38,21 +38,72 @@ def extract(archive, target):
             with z.open(item) as src, dest.open("xb") as out:
                 shutil.copyfileobj(src, out)
             files.append(item.filename)
+            if len(files) % 3000 == 0:
+                logging.info("已解压 %d 个文件", len(files))
         if not files:
             raise ValueError("归档为空")
         tree.rename(target)
         return files
 
 
+def run_kaggle(command, archive, interval=5, idle_limit=180):
+    """仅显示落盘字节，不打印可能包含凭据的 CLI 输出。"""
+    started = changed = time.monotonic()
+    size = 0
+    logging.info("Kaggle 开始连接，保存到 %s，每 %d 秒检查进度", archive, interval)
+    with subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    ) as proc:
+        try:
+            while True:
+                try:
+                    output, _ = proc.communicate(timeout=interval)
+                    return subprocess.CompletedProcess(command, proc.returncode, output)
+                except subprocess.TimeoutExpired:
+                    now = time.monotonic()
+                    current = archive.stat().st_size if archive.exists() else 0
+                    if current != size:
+                        changed, size = now, current
+                    logging.info(
+                        "Kaggle 已写入 %.2f MiB，已用 %.0f 秒，%.0f 秒未增长",
+                        size / 1048576,
+                        now - started,
+                        now - changed,
+                    )
+                    if now - changed >= idle_limit:
+                        raise SystemExit(
+                            f"Kaggle 连续 {idle_limit} 秒无新增数据，停止本次下载。请检查网络、代理及磁盘空间。"
+                        )
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+
+def cached(folder, filename, expected):
+    """仅复用摘要完全匹配的下载包，残缺文件原样保留。"""
+    if expected:
+        for path in sorted(folder.glob("*/" + filename)):
+            if path.is_file() and not path.is_symlink() and digest(path) == expected:
+                logging.info("复用已校验的完整归档 %s", path)
+                return path
+    return None
+
+
 def fetch(url, path):
     """流式下载，错误信息不输出签名地址。"""
     if urlsplit(url).scheme != "https":
         raise ValueError("仅接受 HTTPS")
+    logging.info("正在连接数据源，保存到 %s", path)
     with requests.get(url, stream=True, timeout=(20, 180)) as r:
         r.raise_for_status()
         with path.open("xb") as f:
+            last = time.monotonic()
             for part in r.iter_content(1048576):
                 f.write(part)
+                if time.monotonic() - last >= 5:
+                    logging.info("%s 已写入 %.2f MiB", path.name, f.tell() / 1048576)
+                    last = time.monotonic()
 
 
 def roboflow_link(cfg, prompt=False):
@@ -65,7 +116,8 @@ def roboflow_link(cfg, prompt=False):
     url = "https://api.roboflow.com/{workspace}/{project}/{version}/{format}".format(
         **cfg
     )
-    for _ in range(30):
+    for attempt in range(30):
+        logging.info("等待 Roboflow 生成导出链接，第 %d 次查询", attempt + 1)
         with requests.get(url, params={"api_key": key}, timeout=45) as r:
             r.raise_for_status()
             link = r.json().get("export", {}).get("link")
@@ -82,14 +134,19 @@ def download(name, cfg, local=None):
         raise SystemExit(f"{target} 非空，未覆盖。已有数据可直接运行清洗。")
     folder = Path("archives")
     folder.mkdir(exist_ok=True)
+    filename = (
+        cfg["slug"].split("/")[-1] + ".zip" if name == "kaggle" else name + ".zip"
+    )
+    if not local:
+        local = cached(folder, filename, cfg.get("sha256"))
     if local:
         archive = local
     else:
         work = Path(tempfile.mkdtemp(dir=folder))
-        archive = work / (name + ".zip")
+        archive = work / filename
         if name == "kaggle":
             # 认证只交给官方 CLI，禁用可能含签名 URL 的原始日志。
-            result = subprocess.run(
+            result = run_kaggle(
                 [
                     sys.executable,
                     str(ROOT / "scripts/kaggle_cli.py"),
@@ -101,8 +158,7 @@ def download(name, cfg, local=None):
                     str(work),
                     "-q",
                 ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
+                archive,
             )
             if result.returncode:
                 message = result.stdout.lower()
@@ -110,6 +166,9 @@ def download(name, cfg, local=None):
                     (
                         v
                         for k, v in [
+                            (b"nameresolutionerror", "域名解析失败，请检查 DNS 或代理"),
+                            (b"certificate_verify_failed", "HTTPS 证书校验失败"),
+                            (b"no space left", "磁盘空间不足"),
                             (b"401", "认证失败"),
                             (b"403", "无访问权限"),
                             (b"kaggle.json", "需要 Kaggle 凭据"),
@@ -121,12 +180,19 @@ def download(name, cfg, local=None):
                     "请检查网络、授权与 CLI",
                 )
                 raise SystemExit("Kaggle 下载失败，" + reason)
-            archive = work / (cfg["slug"].split("/")[-1] + ".zip")
+
         else:
-            fetch(cfg["url"] if name == "realwaste" else roboflow_link(cfg, prompt=True), archive)
+            fetch(
+                cfg["url"] if name == "realwaste" else roboflow_link(cfg, prompt=True),
+                archive,
+            )
+    logging.info(
+        "%s 归档 %.2f MiB，正在校验 SHA-256", name, archive.stat().st_size / 1048576
+    )
     actual = digest(archive)
     if cfg.get("sha256", actual) != actual:
         raise ValueError("归档与固定版本不一致，请核验来源后再更新配置")
+    logging.info("正在解压到 %s", target)
     files = extract(archive, target)
     save(
         META / (name + "_source.json"),
