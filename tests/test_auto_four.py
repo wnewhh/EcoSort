@@ -36,6 +36,27 @@ class AutoFour(unittest.TestCase):
 
     def test_auto(self):
         """在临时版本中从条件映射读取四类，验证冻结及篡改保护。"""
+        self.exercise(False)
+
+    def test_auto_grouped(self):
+        """带有未审候选时自动冻结可用，原人工模式仍严格拒绝。"""
+        self.exercise(True)
+
+    def test_pair_guard(self):
+        """拒绝跨集合候选和试跑图进入测试集合。"""
+        from validate_splits import check_candidates
+
+        parts = {
+            "train": [dict(path="a", group_id="x", sha256="1")],
+            "test": [dict(path="b", group_id="x", sha256="2")],
+        }
+        with self.assertRaises(ValueError):
+            check_candidates(parts, [dict(a="a", b="b")], set())
+        with self.assertRaises(ValueError):
+            check_candidates(parts, [], {"2"})
+
+    def exercise(self, grouped):
+        """构造临时四分类数据，用不同的封存路径检验数据隔离。"""
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             supplement(root)
@@ -54,6 +75,12 @@ class AutoFour(unittest.TestCase):
                     Image.frombytes(
                         "RGB", (40, 40), rng.getrandbits(38400).to_bytes(4800, "little")
                     ).save(folder / (str(i) + ".jpg"))
+
+            if grouped:
+                original = root / "raw/kaggle/plastic/0.jpg"
+                original.with_name("near.jpg").write_bytes(
+                    original.read_bytes() + b"extra"
+                )
 
             def run(script, *args):
                 """执行真实命令行入口。"""
@@ -80,10 +107,24 @@ class AutoFour(unittest.TestCase):
             self.assertFalse((root / "metadata/confirmed.csv").exists())
             auto = root / "metadata/auto_four.json"
             self.assertEqual(read(auto)["excluded"], {"kaggle/Batteries": 10})
-            self.assertEqual(sorted(read(auto)["counts"].values()), [10] * 4)
+            self.assertEqual(
+                sorted(read(auto)["counts"].values()),
+                ([10, 10, 10, 11] if grouped else [10] * 4),
+            )
             with self.assertRaises(ValueError):
                 splits(root)
-            run("validate_splits.py", "--freeze-reviewed")
+            if grouped:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run("validate_splits.py", "--freeze-reviewed")
+                run("validate_splits.py", "--freeze-auto")
+                report = read(root / "splits/split_report.json")
+                self.assertEqual(report["status"], "auto_grouped")
+                self.assertEqual(report["pending_pairs"], 1)
+                self.assertEqual(report["group_audit"]["cross_split_pairs"], 0)
+                self.assertEqual(report["group_audit"]["checked_pairs"], 1)
+                self.assertFalse((root / "metadata/reviews.csv").exists())
+            else:
+                run("validate_splits.py", "--freeze-reviewed")
             run("validate_splits.py")
             parts = splits(root)
             names, data = select(root, parts, "four")

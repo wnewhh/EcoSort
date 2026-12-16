@@ -51,8 +51,26 @@ def check(parts, expected):
     return overlaps
 
 
+def check_candidates(parts, pairs, used):
+    """独立逐边检查，连同所有已知试跑图片防止测试泄漏。"""
+    locations = {
+        r["path"]: (name, r["group_id"]) for name, rows in parts.items() for r in rows
+    }
+    for pair in pairs:
+        require(
+            locations[pair["a"]] == locations[pair["b"]], "候选近重复未在同组同分区"
+        )
+    require(not any(r["sha256"] in used for r in parts["test"]), "试跑图片进入测试集")
+    return dict(
+        policy="all_candidates_v1",
+        checked_pairs=len(pairs),
+        cross_split_pairs=0,
+        pilot_hashes=len(used),
+    )
+
+
 def validate(a):
-    """复算划分并读取磁盘字节校验，全部复核完成后才允许封存。"""
+    """复算划分并读取磁盘字节校验，按所选模式检验封存条件。"""
     report = SPLIT / "split_report.json"
     seal = SPLIT / "seal.json"
     files = {k: SPLIT / (k + ".json") for k in NAMES}
@@ -131,7 +149,29 @@ def validate(a):
         info["auto_four_counts"] = counts
         info["auto_four_sha256"] = digest(META / "auto_four.json")
     freeze = getattr(a, "freeze_reviewed", False)
-    if a.seal or freeze:
+    by_graph = getattr(a, "freeze_auto", False)
+    if by_graph or (seal.exists() and info["status"] == "auto_grouped"):
+        from prepare_v2 import seen
+
+        require(auto, "需要先运行 bash scripts/v2.sh auto")
+        require(
+            info["seed"] == 42 and info["ratios"] == [0.6, 0.2, 0.2], "划分参数不符"
+        )
+        pairs = read(META / "near_pairs.json")
+        require(len(pairs) == summary["near_pairs"], "候选数量不符")
+        audit = check_candidates(parts, pairs, set(seen(Path.cwd())))
+        if seal.exists():
+            require(
+                info["status"] == "auto_grouped"
+                and all(
+                    info["group_audit"][k] == audit[k]
+                    for k in ("policy", "checked_pairs", "cross_split_pairs")
+                ),
+                "冻结记录不一致",
+            )
+        info["group_audit"] = audit
+        logging.info("自动分组 %s，保留未人工复核数 %d", audit, pending)
+    if a.seal or freeze or by_graph:
         if auto:
             require(
                 all(set(categories) == set(c) for c in counts.values()),
@@ -150,19 +190,25 @@ def validate(a):
             info["confirmed_sha256"] = digest(confirmed)
         known = {path for path, _ in entries(MANUAL, ["path", "group_id"])}
         require(
-            freeze or known == {x["path"] for x in read(CLEAN / "manifest.json")},
+            by_graph
+            or freeze
+            or known == {x["path"] for x in read(CLEAN / "manifest.json")},
             "物品分组未核实，禁止封存",
         )
-        require(not pending, "仍有近重复未人工复核，禁止封存")
+        require(by_graph or not pending, "仍有近重复未人工复核，禁止封存")
     if not seal.exists():
         info.update(
             validated=True,
             sha256=hashes,
             verified_raw_files=len(rows),
-            status="sealed" if a.seal else ("reviewed" if freeze else "draft"),
+            status="auto_grouped"
+            if by_graph
+            else "sealed"
+            if a.seal
+            else ("reviewed" if freeze else "draft"),
         )
         save(report, info)
-        if a.seal or freeze:
+        if a.seal or freeze or by_graph:
             save(seal, dict(parts=hashes, report=digest(report)))
     logging.info(
         "验证通过 %s，%s，待复核 %d", info["intersections"], info["status"], pending
@@ -177,5 +223,10 @@ if __name__ == "__main__":
         "--freeze-reviewed",
         action="store_true",
         help="缺真实物品 ID 时仅冻结人工复核后的关联分量，仍报告缺失 ID 数",
+    )
+    mode.add_argument(
+        "--freeze-auto",
+        action="store_true",
+        help="核验所有近重复边后冻结，保留人工未审数量",
     )
     validate(start(p))

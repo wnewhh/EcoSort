@@ -40,7 +40,7 @@ def splits(root, pilot=False):
     print(
         "划分",
         info["status"],
-        "待审核对",
+        "未人工复核对",
         info["pending_pairs"],
         "未核实分组",
         info["unverified_items"],
@@ -58,16 +58,27 @@ def splits(root, pilot=False):
 
         if info["constraint_files"] != versions(root):
             raise ValueError("审核输入变化，需重新划分并验证")
-    if not pilot or info["status"] in ("sealed", "reviewed"):
+    if not pilot or info["status"] in ("sealed", "reviewed", "auto_grouped"):
         seal = folder / "seal.json"
         if (
-            info["status"] not in ("sealed", "reviewed")
+            info["status"] not in ("sealed", "reviewed", "auto_grouped")
             or not seal.exists()
             or read(seal) != dict(report=digest(report), parts=info["sha256"])
-            or info["pending_pairs"]
+            or (info["status"] != "auto_grouped" and info["pending_pairs"])
             or (info["status"] == "sealed" and info["unverified_items"])
         ):
-            raise ValueError("正式训练需要完成复核并封存。未封存只能 --pilot 调通")
+            raise ValueError("正式训练需要冻结划分。未封存只能 --pilot 调通")
+    if info["status"] == "auto_grouped":
+        audit = info["group_audit"]
+        if (
+            audit["policy"] != "all_candidates_v1"
+            or audit["cross_split_pairs"] != 0
+            or audit["checked_pairs"] < info["pending_pairs"]
+            or digest(root / "metadata/near_pairs.json") != info["pairs_sha256"]
+            or not automatic(root, info)
+        ):
+            raise ValueError("自动分组核验失败")
+        print("自动冻结，候选跨集合 0 对。未识别的同物品仍可能跨集合。")
     if info["status"] == "reviewed":
         print(
             "注意：复核关联组已冻结，仍缺少部分真实物品 ID，不能排除未发现的同物泄漏。"
@@ -108,7 +119,7 @@ def select(root, parts, task):
             print("上海四分类使用条件映射标签，非人工真值")
         if (
             not auto
-            and report["status"] in ("sealed", "reviewed")
+            and report["status"] in ("sealed", "reviewed", "auto_grouped")
             and (
                 not report.get("confirmed_sha256")
                 or report["confirmed_sha256"] != digest(root / "metadata/confirmed.csv")

@@ -32,7 +32,7 @@ def mapped(row, categories):
 def automatic(root, info):
     """训练只读取当前分区内置标签，核验映射版本，兼容旧版人工封存。"""
     path = root / "metadata/auto_four.json"
-    fixed = info.get("status") in ("sealed", "reviewed")
+    fixed = info.get("status") in ("sealed", "reviewed", "auto_grouped")
     expected = info.get("auto_four_sha256")
     if not path.exists() and not expected:
         return False

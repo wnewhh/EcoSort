@@ -144,6 +144,7 @@ def fit(a, name, names, items, out):
             loader.generator.manual_seed(seed + epoch)
         phase = stage(model, head, opt, epoch, a.epochs, CFG)
         losses = []
+        skipped = 0
         for x, y in loaders["train"]:
             x, y = x.to(dev), y.to(dev)
             opt.zero_grad(set_to_none=True)
@@ -155,7 +156,9 @@ def fit(a, name, names, items, out):
             scaler.scale(loss).backward()
             scaler.step(opt)
             scaler.update()
-            if avg and scaler.get_scale() >= scale:
+            if scaler.get_scale() < scale:
+                skipped += 1
+            elif avg:
                 avg.update(model, CFG["ema_decay"])
             losses.append(loss.item())
         evaluated = avg.net if avg else model
@@ -182,6 +185,8 @@ def fit(a, name, names, items, out):
         record = dict(
             epoch=epoch,
             phase=phase,
+            optimizer_steps=len(losses) - skipped,
+            amp_skipped=skipped,
             train_loss=float(np.mean(losses)),
             val_loss=val_loss,
             accuracy=scores["accuracy"],
@@ -272,6 +277,7 @@ def main():
                     : (12 if split == "train" else 6)
                 ]
             ]
+        print(split, "实际使用图片", len(items[split]), flush=True)
         for r, _ in items[split]:
             verify(a.root, r)
     out = (

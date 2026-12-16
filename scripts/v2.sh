@@ -31,11 +31,11 @@ case "${1:-}" in
         "$py" scripts/import_review.py "${args[@]}"
         draft ;;
     draft) draft ;;
-    seal|freeze-reviewed)
+    seal|freeze-reviewed|freeze-auto)
         test -s "$dir/metadata/auto_four.json" || test -s "$dir/metadata/confirmed.csv" || { echo "缺少已确认的上海四分类标签"; exit 1; }
         "$py" scripts/validate_splits.py "${args[@]}" "--$1" ;;
     train)
         export ECOSORT_DATA="$dir" TASK=four
         bash scripts/run_train.sh "${2:-parallel}" ;;
-    *) echo "用法 bash scripts/v2.sh prepare|auto|pages|import|draft|seal|freeze-reviewed|train";exit 2;;
+    *) echo "用法 bash scripts/v2.sh prepare|auto|pages|import|draft|seal|freeze-reviewed|freeze-auto|train";exit 2;;
 esac
