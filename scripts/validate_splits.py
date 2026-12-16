@@ -15,6 +15,7 @@ from common import (
     save,
     start,
 )
+from constraints import versions, restrictions, coverage
 from groups import MANUAL, entries, fingerprint, inputs
 from split_dataset import NAMES, allocate
 
@@ -71,7 +72,23 @@ def validate(a):
         require(info[field] == summary[field], "清洗版本已过期")
     parts = {k: read(f) for k, f in files.items()}
     info["intersections"] = check(parts, groups)
-    require(parts == allocate(groups, info["ratios"], info["seed"]), "未能复现划分")
+    excluded, labels = restrictions(groups, a.config)
+    if "constraint_files" in info:
+        require(
+            info["constraint_files"] == versions(),
+            "人工决策、试跑或许可文件更新，请重新划分",
+        )
+        require(coverage(parts, labels) == info["four_counts"], "四分类统计出错")
+    elif excluded or labels:
+        require(seal.exists(), "请使用新版分组划分")
+        excluded, labels = set(), {}
+    require(
+        not any(r["sha256"] in excluded for r in parts["test"]), "试跑图片泄漏到测试集"
+    )
+    require(
+        parts == allocate(groups, info["ratios"], info["seed"], excluded, labels),
+        "未能复现划分",
+    )
     for k, part in parts.items():
         require(
             part
@@ -98,7 +115,8 @@ def validate(a):
     confirmed = META / "confirmed.csv"
     if seal.exists() and info.get("confirmed_sha256"):
         require(digest(confirmed) == info["confirmed_sha256"], "四类标注发生变化")
-    if a.seal:
+    freeze = getattr(a, "freeze_reviewed", False)
+    if a.seal or freeze:
         if confirmed.exists():
             labels = dict(entries(confirmed, ["sha256", "category"]))
             categories = set(read(a.config)["categories"])
@@ -112,7 +130,7 @@ def validate(a):
             info["confirmed_sha256"] = digest(confirmed)
         known = {path for path, _ in entries(MANUAL, ["path", "group_id"])}
         require(
-            known == {x["path"] for x in read(CLEAN / "manifest.json")},
+            freeze or known == {x["path"] for x in read(CLEAN / "manifest.json")},
             "物品分组未核实，禁止封存",
         )
         require(not pending, "仍有近重复未人工复核，禁止封存")
@@ -121,10 +139,10 @@ def validate(a):
             validated=True,
             sha256=hashes,
             verified_raw_files=len(rows),
-            status="sealed" if a.seal else "draft",
+            status="sealed" if a.seal else ("reviewed" if freeze else "draft"),
         )
         save(report, info)
-        if a.seal:
+        if a.seal or freeze:
             save(seal, dict(parts=hashes, report=digest(report)))
     logging.info(
         "验证通过 %s，%s，待复核 %d", info["intersections"], info["status"], pending
@@ -133,5 +151,11 @@ def validate(a):
 
 if __name__ == "__main__":
     p = arguments(__doc__)
-    p.add_argument("--seal", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--seal", action="store_true")
+    mode.add_argument(
+        "--freeze-reviewed",
+        action="store_true",
+        help="缺真实物品 ID 时仅冻结人工复核后的关联分量，仍报告缺失 ID 数",
+    )
     validate(start(p))

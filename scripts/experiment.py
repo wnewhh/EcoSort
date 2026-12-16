@@ -52,16 +52,25 @@ def splits(root, pilot=False):
         or any(v for row in info["intersections"].values() for v in row.values())
     ):
         raise ValueError("请按 6:2:2、种子 42 重新验证划分")
-    if not pilot or info["status"] == "sealed":
+    if "constraint_files" in info:
+        from constraints import versions
+
+        if info["constraint_files"] != versions(root):
+            raise ValueError("审核输入变化，需重新划分并验证")
+    if not pilot or info["status"] in ("sealed", "reviewed"):
         seal = folder / "seal.json"
         if (
-            info["status"] != "sealed"
+            info["status"] not in ("sealed", "reviewed")
             or not seal.exists()
             or read(seal) != dict(report=digest(report), parts=info["sha256"])
             or info["pending_pairs"]
-            or info["unverified_items"]
+            or (info["status"] == "sealed" and info["unverified_items"])
         ):
             raise ValueError("正式训练需要完成复核并封存。未封存只能 --pilot 调通")
+    if info["status"] == "reviewed":
+        print(
+            "注意：复核关联组已冻结，仍缺少部分真实物品 ID，不能排除未发现的同物泄漏。"
+        )
     parts = {}
     for name in ("train", "val"):
         f = folder / (name + ".json")
@@ -92,7 +101,7 @@ def select(root, parts, task):
     labels = {}
     if task == "four":
         report = read(root / "splits/split_report.json")
-        if report["status"] == "sealed" and (
+        if report["status"] in ("sealed", "reviewed") and (
             not report.get("confirmed_sha256")
             or report["confirmed_sha256"] != digest(root / "metadata/confirmed.csv")
         ):
