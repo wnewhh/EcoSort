@@ -1,0 +1,41 @@
+<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>EcoSort 图片复核</title>
+<style>
+body{font:16px system-ui;background:#f3f6f4;color:#173939;margin:4% auto;width:min(1000px,95%)}
+section{display:flex;gap:12px}article{width:50%;background:white;padding:14px;overflow-wrap:anywhere}
+img{width:100%;height:340px;object-fit:contain}
+button,select{padding:10px;margin:6px 3px;border:1px solid #227166;border-radius:6px;background:white;color:#14574d;font-size:16px}
+.active{background:#16695b;color:white}
+</style>
+<h1>EcoSort　近重复人工复核</h1>
+<p>核对主体、背景和拍摄角度。相同物品或同批连拍选“同组”。无法确认请保留待定。跨类同组请另记标签疑点。</p>
+<select id="idx"></select><strong id="status"></strong>
+<section><article><img id="ia"><div id="pa"></div></article><article><img id="ib"><div id="pb"></div></article></section>
+<button onclick="show(i-1)">上一对</button>
+<button id="same" onclick="mark('same')">同组</button>
+<button id="different" onclick="mark('different')">不同物品</button>
+<button onclick="mark('')">待定</button>
+<button onclick="show(i+1)">下一对</button>
+<button onclick="output()">导出 reviews.csv</button>
+<p>关闭前请导出。只保存已判断的配对，待定项始终保持同组。此文件含原图缩略图，请勿公开。</p>
+<script>
+const [pairs,images]=/*DATA*/;
+const el=id=>document.getElementById(id);
+let i=0;
+pairs.forEach((p,k)=>el('idx').add(new Option(String(k+1),k)));
+el('idx').onchange=()=>show(Number(el('idx').value));
+function show(n){
+ if(!pairs.length){el('status').textContent='没有候选';return}
+ i=Math.max(0,Math.min(pairs.length-1,n));const p=pairs[i];el('idx').value=i;
+ el('status').textContent=' / '+pairs.length+'　已复核 '+pairs.filter(x=>x.choice).length+'　距离 '+p.distance+(p.cross_label?'　跨类别':'　同类别');
+ for(const k of ['a','b']){el('i'+k).src='data:image/jpeg;base64,'+images[p[k]];el('p'+k).textContent=p[k]}
+ for(const k of ['same','different'])el(k).classList.toggle('active',p.choice===k);
+}
+function mark(c){if(pairs.length){pairs[i].choice=c;show(i+1)}}
+function output(){
+ const quote=s=>'"'+s.replaceAll('"','""')+'"';
+ const lines=pairs.filter(p=>p.choice).map(p=>[p.a,p.b,p.choice].map(quote).join(','));
+ const a=document.createElement('a');a.download='reviews.csv';
+ a.href=URL.createObjectURL(new Blob(['a,b,decision\n'+lines.join('\n')],{type:'text/csv'}));a.click()
+}
+show(0)
+</script></html>

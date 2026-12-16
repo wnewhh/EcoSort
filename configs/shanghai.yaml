@@ -1,0 +1,244 @@
+source: https://lhsr.sh.gov.cn/srgl/20240806/40b9feaa-53db-472f-8a6b-2c3cf0465def.html
+categories:
+- 可回收物
+- 有害垃圾
+- 湿垃圾
+- 干垃圾
+fallback: 信息不足，需人工确认
+unknown_condition_requires_review: true
+rules:
+- original_class: Paper
+  folders:
+  - paper
+  display_name: 纸张
+  category: 可回收物
+  condition: 确认属于清洁干燥废纸，排除污染纸巾
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废纸张
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: Cardboard
+  folders:
+  - cardboard
+  display_name: 纸板
+  category: 可回收物
+  condition: 清洁无油污，去除残留物并压平
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废纸张
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: Biological
+  folders:
+  - biological
+  display_name: 易腐物
+  category: 湿垃圾
+  condition: 确认是易腐生活废弃物，分离包装并沥水
+  basis: 《上海市生活垃圾分类投放指引（2024版）》2.2.3 湿垃圾
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: Metal
+  folders:
+  - metal
+  display_name: 金属
+  category: 可回收物
+  condition: 清洁、无危险残留，尖锐件包裹
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废金属
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: Plastic
+  folders:
+  - plastic
+  display_name: 塑料
+  category: 可回收物
+  condition: 确认适宜回收，倒空洗净，餐盒等按本区专项要求
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废塑料及 2.1
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: Green-glass
+  folders:
+  - green-glass
+  display_name: 绿色玻璃
+  category: 可回收物
+  condition: 清洁普通玻璃，排除危险品包装，碎片包裹
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废玻璃制品
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: Brown-glass
+  folders:
+  - brown-glass
+  display_name: 棕色玻璃
+  category: 可回收物
+  condition: 清洁普通玻璃，排除危险品包装，碎片包裹
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废玻璃制品
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: White-glass
+  folders:
+  - white-glass
+  display_name: 白色或透明玻璃
+  category: 可回收物
+  condition: 清洁普通玻璃，排除危险品包装，碎片包裹
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废玻璃制品
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: Clothes
+  folders:
+  - clothes
+  display_name: 衣物
+  category: 可回收物
+  condition: 确认是清洁干燥可回收旧衣物
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废织物（旧衣服）
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: Shoes
+  folders:
+  - shoes
+  display_name: 鞋
+  category: 可回收物
+  condition: 确认是清洁干燥可回收旧鞋
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废织物（鞋）
+  requires_manual_confirmation: false
+  source: kaggle
+- original_class: Batteries
+  folders:
+  - batteries
+  - battery
+  display_name: 电池
+  category: null
+  condition: 查验类型与标识，废镍镉、废氧化汞电池属有害垃圾，未知类型保持待确认
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1 有害垃圾
+  requires_manual_confirmation: true
+  source: kaggle
+- original_class: Trash
+  folders:
+  - trash
+  display_name: 其他垃圾候选
+  category: 干垃圾
+  condition: 仅在排除可回收物、有害垃圾、湿垃圾并确认属于其他生活垃圾后投干垃圾
+  basis: 《上海市生活垃圾分类投放指引（2024版）》2.2.4 干垃圾
+  requires_manual_confirmation: true
+  source: kaggle
+- original_class: Cardboard
+  folders:
+  - Cardboard
+  display_name: 纸板
+  category: 可回收物
+  condition: 清洁无油污，去除残留物并压平
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废纸张
+  requires_manual_confirmation: false
+  source: realwaste
+- original_class: Food Organics
+  folders:
+  - Food Organics
+  display_name: 食物有机物
+  category: 湿垃圾
+  condition: 确认是易腐生活废弃物，分离包装并沥水
+  basis: 《上海市生活垃圾分类投放指引（2024版）》2.2.3 湿垃圾
+  requires_manual_confirmation: false
+  source: realwaste
+- original_class: Glass
+  folders:
+  - Glass
+  display_name: 玻璃
+  category: 可回收物
+  condition: 清洁普通玻璃，排除危险品包装，碎片包裹
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废玻璃制品
+  requires_manual_confirmation: false
+  source: realwaste
+- original_class: Metal
+  folders:
+  - Metal
+  display_name: 金属
+  category: 可回收物
+  condition: 清洁、无危险残留，尖锐件包裹
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废金属
+  requires_manual_confirmation: false
+  source: realwaste
+- original_class: Miscellaneous Trash
+  folders:
+  - Miscellaneous Trash
+  display_name: 其他垃圾候选
+  category: 干垃圾
+  condition: 仅在排除可回收物、有害垃圾、湿垃圾并确认属于其他生活垃圾后投干垃圾
+  basis: 《上海市生活垃圾分类投放指引（2024版）》2.2.4 干垃圾
+  requires_manual_confirmation: true
+  source: realwaste
+- original_class: Paper
+  folders:
+  - Paper
+  display_name: 纸张
+  category: 可回收物
+  condition: 确认属于清洁干燥废纸，排除污染纸巾
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废纸张
+  requires_manual_confirmation: false
+  source: realwaste
+- original_class: Plastic
+  folders:
+  - Plastic
+  display_name: 塑料
+  category: 可回收物
+  condition: 确认适宜回收，倒空洗净，餐盒等按本区专项要求
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废塑料及 2.1
+  requires_manual_confirmation: false
+  source: realwaste
+- original_class: Textile Trash
+  folders:
+  - Textile Trash
+  display_name: 废织物
+  category: 可回收物
+  condition: 核实材质、清洁程度和本区回收渠道，污染或不明时人工确认
+  basis: 上海市2024版指引 2.1、表1、表2 废织物
+  requires_manual_confirmation: true
+  source: realwaste
+- original_class: Vegetation
+  folders:
+  - Vegetation
+  display_name: 植物
+  category: 湿垃圾
+  condition: 确认是易腐生活废弃物，分离包装并沥水
+  basis: 《上海市生活垃圾分类投放指引（2024版）》2.2.3 湿垃圾
+  requires_manual_confirmation: false
+  source: realwaste
+- original_class: Can
+  folders:
+  - Can
+  display_name: 罐
+  category: 可回收物
+  condition: 核实材质、清洁程度和本区回收渠道，污染或不明时人工确认
+  basis: 上海市2024版指引 2.1、表1、表2
+  requires_manual_confirmation: true
+  source: roboflow
+- original_class: HDPE
+  folders:
+  - HDPE
+  display_name: 高密度聚乙烯
+  category: 可回收物
+  condition: 确认适宜回收，倒空洗净，餐盒等按本区专项要求
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废塑料及 2.1
+  requires_manual_confirmation: false
+  source: roboflow
+- original_class: PET_Bottle
+  folders:
+  - PET_Bottle
+  display_name: PET 瓶
+  category: 可回收物
+  condition: 确认适宜回收，倒空洗净，餐盒等按本区专项要求
+  basis: 《上海市生活垃圾分类投放指引（2024版）》表1、表2 废塑料及 2.1
+  requires_manual_confirmation: false
+  source: roboflow
+- original_class: Plastic_wrapper
+  folders:
+  - Plastic_wrapper
+  display_name: 塑料包装
+  category: 可回收物
+  condition: 核实材质、清洁程度和本区回收渠道，污染或不明时人工确认
+  basis: 上海市2024版指引 2.1、表1、表2
+  requires_manual_confirmation: true
+  source: roboflow
+- original_class: Tetrapak
+  folders:
+  - Tetrapak
+  display_name: 纸塑铝复合包装
+  category: 可回收物
+  condition: 核实材质、清洁程度和本区回收渠道，污染或不明时人工确认
+  basis: 上海市2024版指引 2.1、表1、表2
+  requires_manual_confirmation: true
+  source: roboflow
