@@ -11,7 +11,8 @@ case "${1:-start}" in
     "$py" -c "import streamlit, torch, torchvision, ultralytics; print(streamlit.__version__, torch.__version__)"
     ;;
   start)
-    exec "$py" -m streamlit run scripts/app.py --server.address "${ECOSORT_HOST:-127.0.0.1}" --server.port "${ECOSORT_PORT:-8501}" --server.headless true
+    # 通过 --target 安装时，Streamlit 可能误判为开发模式，导致指定端口失败。
+    exec "$py" -m streamlit run scripts/app.py --global.developmentMode=false --server.address "${ECOSORT_HOST:-127.0.0.1}" --server.port "${ECOSORT_PORT:-8501}" --server.headless true
     ;;
   *) echo '用法 bash scripts/web.sh install 或 bash scripts/web.sh start'; exit 2;;
 esac
