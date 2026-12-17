@@ -17,6 +17,7 @@ from recognition import ROOT_DATA, Classifier, current, ranking, decode, csv_row
 from common import ROOT, read
 from item_display import detect, overlay, POLICY, UNKNOWN
 from experiment import RULES
+import open_vocab as ov
 
 st.set_page_config(
     page_title="EcoSort · 上海垃圾分类助手", page_icon="🌱", layout="wide"
@@ -125,8 +126,12 @@ def load_model(path, stamp, device):
     """按文件修改时间和设备缓存检测器，串行访问共享预测器。"""
     if path.suffix == ".pth":
         model = Classifier(path.parent, device)
-        model.cal = web_calibration(path.parent, model.cal)
+        if not isinstance(stamp, tuple) or stamp[-1] != "crop":
+            model.cal = web_calibration(path.parent, model.cal)
         return model, Lock()
+    for name, file in ov.available().items():
+        if file == path:
+            return ov.load_open(name), Lock()
     from ultralytics import YOLO
 
     return YOLO(str(path)), Lock()
@@ -161,12 +166,26 @@ def detection_card(r, image):
     for idx, o in enumerate(r["objects"], 1):
         c = o["category"]
         color = CATS[c]["color"] if c in CATS else "#996122"
+        if "classification" in o:
+            pred = o["classification"]
+            st.image(image.crop(o["crop"]), width=156, caption=f"物品 {idx} · 裁剪区域")
+            status = "通过分类门槛" if pred["accepted"] else "低置信，未确认"
+            st.caption(f"四分类候选 · {pred['prediction']} {pred['confidence']:.1%} · {status}")
+            title = o["item"] if o["identified"] else "物品名称未确认"
+            st.write(f"{idx} · {title} ｜ 检测分数 {o['confidence']:.1%}")
+            if not pred["accepted"]:
+                badge(UNKNOWN, "分类分数偏低，请换角度重拍。", "#996122")
+            elif o["review"]:
+                badge(f"{c}（候选）", "投放前需人工确认。" + o["tip"], "#996122")
+            else:
+                badge(c, o["tip"], color)
+            continue
         badge(
             f"{idx} · {o['item']}  {o['confidence']:.1%}",
             f"投放候选 · {c}。{o['tip']}",
             color,
         )
-    st.caption("分数表示物品识别的置信度。投放前请确认材质和污染情况。")
+    st.caption("框上显示检测分数。物品名、四分类候选和投放条件请分别核实。")
 
 
 def examples():
@@ -271,13 +290,20 @@ def scanner():
             single = kind == "单物品识别"
             threshold = POLICY["accept"]
             choices = model_choices(single)
+            classifiers = {k: v for k, v in model_choices(True).items() if v.suffix == ".pth"}
+            if classifiers:
+                choices.update(ov.available())
             selected = st.selectbox(
                 "模型选择", list(choices), placeholder="暂无可用模型"
             )
             weight = choices.get(selected)
             classify = weight is not None and weight.suffix == ".pth"
-            if classify:
-                st.caption("判断上海垃圾类别。需要物品名称和标注框时，请选择 YOLO11n。")
+            secondary = None
+            if selected in ov.MODELS:
+                secondary = st.selectbox("裁剪图分类模型", list(classifiers))
+                st.caption("实验模式 · 检测器找物品，分类模型判断投放类别。框偏移或属性不明时请人工核实。")
+            elif classify:
+                st.caption("直接判断上海垃圾类别。选择开放词汇检测器可查看每个物品的裁剪图。")
             elif selected and "基础版" in selected:
                 st.caption("基础版支持五类包装。")
             mode = st.radio(
@@ -339,7 +365,16 @@ def scanner():
                             (weight.parent / "val_predictions.csv").stat().st_mtime_ns,
                             protocol.stat().st_mtime_ns if protocol.exists() else None,
                         )
+                    aux_stamp = None
+                    if secondary:
+                        aux = classifiers[secondary]
+                        protocol = ROOT_DATA / "evaluation/protocol.json"
+                        aux_stamp = (aux.stat().st_mtime_ns,
+                                     (aux.parent / "val_predictions.csv").stat().st_mtime_ns,
+                                     protocol.stat().st_mtime_ns if protocol.exists() else None, "crop")
+                        stamp = (stamp, ov.cache(selected).name, ov.cache(selected).stat().st_mtime_ns)
                     sig = (
+                        secondary, aux_stamp, str(aux) if secondary else None,
                         kind,
                         selected,
                         threshold,
@@ -357,6 +392,11 @@ def scanner():
                                     if result["accepted"]
                                     else UNKNOWN
                                 )
+                            elif secondary:
+                                classifier, guard2 = load_model(aux, aux_stamp, DEVICE)
+                                with guard2:
+                                    result = ov.joint(model, image, DEVICE, classifier, single)
+                                result["classifier"] = secondary
                             else:
                                 result = detect(model, image, DEVICE, single, threshold)
                         result.update(mode=kind, model=selected)
@@ -380,6 +420,12 @@ def scanner():
                                 )
                     else:
                         detection_card(result, image)
+                        if "fallback" in result:
+                            st.caption("仅显示原图分类候选，未确认物品及投放类别。")
+                            fb = result["fallback"]
+                            st.write(f"{fb['prediction']} · {fb['confidence']:.1%}")
+                            if not fb["accepted"]:
+                                st.warning("原图分类分数偏低，无法判断。请重新拍摄。")
                     st.download_button(
                         "保存本次结果",
                         json.dumps(result, ensure_ascii=False, indent=2).encode(),
@@ -400,7 +446,7 @@ def scanner():
 <div class="howto">
   <div><b>1　选择识别方式</b>
   <p>只看一件物品，选「单物品识别」。同一画面有多件物品，选「多物品检测」。</p>
-  <p>想看物品名称和位置，请在「模型选择」中选 YOLO11n 增强版。单件分类模型只给出垃圾类别和分数。</p></div>
+  <p>想看每件物品的裁剪图，选择 YOLO-World 或 YOLOE，再选裁剪图分类模型。YOLO11n 保留原来的检测与规则映射功能。</p></div>
   <div><b>2　提供清晰画面</b>
   <p>上传图片或直接拍照。让主体占据画面中央，多件物品尽量分开摆放。</p>
   <p>连续识别时，选「摄像头」，点击「开启摄像头」并允许访问。可选每 5 秒、每 10 秒或手动拍摄。</p></div>
@@ -431,3 +477,4 @@ if page == "智能识别":
     scanner()
 else:
     dashboard()
+

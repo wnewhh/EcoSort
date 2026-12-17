@@ -1,0 +1,6 @@
+# 仅由 scripts/open.sh 安装到独立目录，不升级 torch。
+ultralytics==8.3.161
+ftfy==6.2.3
+regex==2024.11.6
+wcwidth==0.2.13
+clip @ https://codeload.github.com/ultralytics/CLIP/zip/7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40
