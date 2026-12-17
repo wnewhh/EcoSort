@@ -8,7 +8,44 @@ work="${ECOSORT_DET:-/root/autodl-tmp/EcoSort_Detection_v2}"
 version="${VERSION:-boost_$(date +%Y%m%d_%H%M%S)}"
 args=(--root "$root" --work "$work")
 mkdir -p "$work/manual" "$work/logs"
+# 避免两个进程同时安装依赖、发布数据或占用同一张卡。
 case "${1:-help}" in
+  sources|deps|full|local|prepare|train)
+    exec 9>>"$work/.boost.lock"
+    flock -n 9 || { echo "增强任务正在运行，请勿重复启动"; exit 75; }
+    ;;
+esac
+
+# 使用和实际标注相同的导入路径，拒绝残缺的命名空间包。
+check_annotation_lib() {
+  PYTHONPATH="$1:$PWD/scripts${PYTHONPATH:+:$PYTHONPATH}" "$py" - "$1" <<'CHECK'
+import sys
+from pathlib import Path
+import transformers as t
+expected = Path(sys.argv[1]).resolve() / "transformers/__init__.py"
+if not t.__file__ or Path(t.__file__).resolve() != expected or t.__version__ != "4.44.2":
+    raise SystemExit("标注依赖不完整或版本冲突 " + str(t.__file__))
+from transformers import AutoProcessor, AutoModelForZeroShotObjectDetection, SamModel, SamProcessor
+print("自动标注依赖检查通过", t.__version__, t.__file__)
+CHECK
+}
+
+# 安装到独立临时目录，验证通过后再切换，保留旧环境用于诊断。
+lib="$work/annotation_lib"
+ensure_annotation_lib() {
+  local stage
+  if [[ -d "$lib" ]] && check_annotation_lib "$lib"; then return 0; fi
+  stage=$(mktemp -d "$work/.annotation-XXXXXXXX")
+  echo "正在独立安装标注依赖 $stage"
+  "$py" -m pip install --no-deps --target "$stage" -r requirements-annotate.txt
+  check_annotation_lib "$stage"
+  if [[ -e "$lib" || -L "$lib" ]]; then mv -T "$lib" "$stage.previous"; fi
+  mv -T "$stage" "$lib"
+  check_annotation_lib "$lib"
+}
+
+case "${1:-help}" in
+  deps) ensure_annotation_lib; exit ;;
   sources)
     "$py" -u scripts/boost_sources.py --work "$work" --api edith waste
     exit ;;
@@ -17,7 +54,7 @@ case "${1:-help}" in
     "$py" -c 'import torch,ultralytics;print(torch.__version__,ultralytics.__version__,torch.cuda.get_device_name(0) if torch.cuda.is_available() else "无 CUDA")'
     df -h "$work";exit ;;
   full|local|prepare|train) ;;
-  *) echo "用法 bash scripts/boost.sh check|sources|prepare|full|local|train";exit 2;;
+  *) echo "用法 bash scripts/boost.sh check|deps|sources|prepare|full|local|train";exit 2;;
 esac
 exec > >(tee -a "$work/logs/$version.log") 2>&1
 echo "增强数据目录 $work  数据版本 $version"
@@ -44,10 +81,7 @@ if [[ "$1" != train ]]; then
       fi
     done
   fi
-  lib="$work/annotation_lib"
-  if ! PYTHONPATH="$lib:$PYTHONPATH" "$py" -c 'import transformers;from transformers import SamModel;assert transformers.__version__=="4.44.2"' >/dev/null 2>&1;then
-    "$py" -m pip install --no-deps --upgrade --target "$lib" -r requirements-annotate.txt
-  fi
+  ensure_annotation_lib
   if [[ "${TACO:-1}" == 1 ]];then
     "$py" -u scripts/boost_sources.py --work "$work" taco &
     downloader=$!

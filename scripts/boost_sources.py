@@ -116,6 +116,25 @@ def taco_image(stage, item):
     return False
 
 
+def taco_index(cache):
+    """复用已校验索引，保留被中断的部分下载并重新获取。"""
+    index = cache / "index.json"
+    tmp = cache / "index.part"
+    if not index.exists():
+        if tmp.exists() and digest(tmp) != SHA:
+            backup = cache / f"index.interrupted-{time.time_ns()}"
+            tmp.rename(backup)
+            print("已保留中断的索引", backup)
+        if not tmp.exists():
+            fetch(TACO, tmp)
+        if digest(tmp) != SHA:
+            raise ValueError("官方索引校验失败，未发布")
+        tmp.rename(index)
+    if digest(index) != SHA:
+        raise ValueError("官方索引发生变化，请先核实版本")
+    return read(index)
+
+
 def taco_source(work, workers):
     """只下载含映射目标的图片，发布时记录下载缺口及官方索引摘要。"""
     target = work / "sources/taco"
@@ -126,16 +145,7 @@ def taco_source(work, workers):
         return
     cache = work / "taco_cache"
     cache.mkdir(exist_ok=True)
-    index = cache / "index.json"
-    if not index.exists():
-        tmp = cache / "index.part"
-        if tmp.exists():
-            raise ValueError("请保留并重命名中断的索引 " + str(tmp))
-        fetch(TACO, tmp)
-        tmp.rename(index)
-    if digest(index) != SHA:
-        raise ValueError("官方索引发生变化，请先核实版本")
-    d = read(index)
+    d = taco_index(cache)
     labels = set(map(key, read(CONFIG)["taco"]))
     valid = {c["id"] for c in d["categories"] if key(c["name"]) in labels}
     ids = {

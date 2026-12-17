@@ -36,7 +36,11 @@ echo $!
 ## 检查与恢复
 
 - check 检查环境。prepare 可以在未取得两包时先下载 TACO 并生成自动框，结束后再执行 sources 和 full。local 会使用当前可用来源直接训练，缺失来源会影响覆盖范围。
-- TACO=0 仅跳过下载，已存在的 TACO 仍会合并。下载有缺口时保留通过的子集，记录失败文件，已发布目录不会自动覆盖。网络中断后保留并改名残留的 .part 再重试。
+- TACO=0 仅跳过下载，已存在的 TACO 仍会合并。下载有缺口时保留通过的子集，记录失败文件，已发布目录不会自动覆盖。TACO 索引中断后会自动保留残片并重试，Roboflow 的 .part 需先改名保留。
 - 第一次需联网取得教师模型，可用 MODEL_DIR 指向本地模型根目录，下含 IDEA-Research/grounding-dino-tiny 和 facebook/sam-vit-base，版本见 scripts/auto_boxes.py。若已有不同设置的自动框缓存，设置新的 ECOSORT_DET 路径用于整套命令。
 - 查看 logs/boost_*.log、datasets/版本/summary.json 和 runs/版本_时间/results.csv、weights/best.pt。训练阶段显存不足，用 VERSION=实际数据版本 BATCH=2 bash scripts/boost.sh train 复用数据，从预训练权重新开一轮。自动标注阶段显存不足需先释放占用 GPU 的其他进程。
 - 原测试图片、自采图不参与训练或选模。查重使用原全量清单哈希及新增图片的相似关系，无法保证找出所有同一物品。自动框只进训练。部分来源标签粒度重叠且可能漏标，检查 without_validation，缺少独立验证框的类别不能声称已验证。比较基础版和增强版时另用相同图片、相同五类定义和评估设置，不能直接比较不同验证集的 mAP。详见[标注与合并](detection_v2.md)。
+
+## 自动标注组件导入失败
+
+若日志出现 AutoProcessor 导入失败，先确认旧任务已经退出，再运行 `bash scripts/boost.sh deps`。该命令单独检查四个组件，无需 GPU 或模型权重。检测到残缺时自动安装到新目录，通过验证才替换，旧目录保存在增强数据目录下的 .annotation-*.previous。正常后运行一次 full 即可复用现有数据。使用同一增强数据目录的任务共享文件锁，第二次启动会退出并返回 75。不要手工删除锁文件。

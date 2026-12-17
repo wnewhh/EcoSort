@@ -9,8 +9,8 @@ from unittest.mock import patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from boost_sources import rf_source, taco_image
-from common import read
+from boost_sources import rf_source, taco_image, taco_index
+from common import read, digest
 
 
 class Boost(unittest.TestCase):
@@ -39,7 +39,9 @@ class Boost(unittest.TestCase):
 
     def test_taco(self):
         """尺寸正确才可复用，拦截越界及非官方 URL。"""
-        with tempfile.TemporaryDirectory() as d, patch("boost_sources.requests.get") as mock:
+        with tempfile.TemporaryDirectory() as d, patch(
+            "boost_sources.requests.get"
+        ) as mock:
             w = Path(d)
             Image.new("RGB", (60, 40)).save(w / "a.jpg")
             r = dict(
@@ -57,3 +59,24 @@ class Boost(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     taco_image(w, dict(r, **diff))
             mock.assert_not_called()
+
+    def test_interrupted_index(self):
+        """中断的 TACO 索引保留备份，已完整的临时索引免下载。"""
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            tmp = cache / "index.part"
+            tmp.write_bytes(b"{")
+            good = cache / "fixture"
+            good.write_bytes(b"{}")
+            with patch("boost_sources.SHA", digest(good)):
+                with patch(
+                    "boost_sources.fetch",
+                    side_effect=lambda _, p: p.write_bytes(good.read_bytes()),
+                ) as get:
+                    self.assertEqual(taco_index(cache), {})
+                    self.assertEqual(
+                        next(cache.glob("index.interrupted-*")).read_bytes(), b"{"
+                    )
+                    (cache / "index.json").rename(tmp)
+                    self.assertEqual(taco_index(cache), {})
+                    get.assert_called_once()
