@@ -40,7 +40,7 @@ def csv_rows(path):
         return list(csv.DictReader(f))
 
 
-def calibration(folder, target=0.90):
+def calibration(folder, target=0.90, legacy=False):
     """仅从对应验证集确定覆盖范围，无法达到目标则全部拒识。"""
     vals = csv_rows(folder / "val_predictions.csv")
     if not vals or any(
@@ -51,10 +51,36 @@ def calibration(folder, target=0.90):
     ):
         raise ValueError("缺少有效的四分类验证结果")
     threshold = cutoff(vals, target)
-    accepted = [
-        v for v in vals if threshold is not None and float(v["confidence"]) >= threshold
-    ]
+    # 在每个预测类分别统计，避免多数类掩盖少数类的误判。
+    limits = {}
+    if not legacy:
+        for c in NAMES:
+            group = sorted(
+                (v for v in vals if v["prediction"] == c),
+                key=lambda v: -float(v["confidence"]),
+            )
+            hits = 0
+            limits[c] = None
+            for i, v in enumerate(group, 1):
+                hits += int(v["truth"] == c)
+                score = float(v["confidence"])
+                if i < len(group) and float(group[i]["confidence"]) == score:
+                    continue
+                if (
+                    i >= 30
+                    and i * 100 <= 95 * len(group)
+                    and hits / i >= target
+                    and threshold is not None
+                    and score >= threshold
+                ):
+                    limits[c] = score
+    accepted = []
+    for v in vals:
+        limit = limits.get(v["prediction"], threshold)
+        if limit is not None and float(v["confidence"]) >= limit:
+            accepted.append(v)
     return dict(
+        **({"by_class": limits} if not legacy else {}),
         threshold=threshold,
         target=target,
         n=len(vals),
@@ -119,6 +145,8 @@ class Classifier:
         if protocol.exists():
             spec = read(protocol)
             locked = spec["models"][self.name]
+            if "by_class" not in locked["calibration"]:
+                self.cal = calibration(folder, target, legacy=True)
             if (
                 folder.parent.name != spec["run"]
                 or fingerprint(folder) != locked["files"]
@@ -181,7 +209,9 @@ class Classifier:
             torch.cuda.synchronize(self.device)
         ms = (time.perf_counter() - start) * 1000
         score = max(probs)
-        th = self.cal["threshold"]
+        th = self.cal.get("by_class", {}).get(
+            NAMES[probs.index(score)], self.cal["threshold"]
+        )
         return dict(
             prediction=NAMES[probs.index(score)],
             confidence=score,

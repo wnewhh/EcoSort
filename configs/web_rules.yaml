@@ -20,3 +20,22 @@ categories:
     examples: 用过的纸巾、烟蒂
     tip: 确认不属于可回收物、有害垃圾或湿垃圾后，投入干垃圾容器。
     items: [Tissue, Cigarette]
+
+# 检测器的展示策略与四分类校准相互独立。不是验证集性能指标。
+detection:
+  show: 0.25
+  accept: 0.60
+  overlap: 0.70
+  gap: 0.12
+  names:
+    PET_Bottle: PET 饮料瓶
+    Plastic_bottle: 塑料瓶
+    HDPE: 高密度聚乙烯容器
+    Bottle: 瓶子
+  notes:
+    PET_Bottle: 常见例子是矿泉水瓶。请倒空并清洁，无法从瓶形确定原装内容物。
+    Plastic_bottle: 可能是饮料瓶或日化用品瓶，先核实原装内容物及残留。
+    Battery: 请核实电池类型，不能凭外观把所有电池归为有害垃圾。
+    Bottle: 瓶身材质与原装内容物不明，请核实后投放。
+    Medicine_wrapper: 请核实是否直接接触药物及是否残留药品。
+    Plastic_wrapper: 请核实包装材质及油污情况。

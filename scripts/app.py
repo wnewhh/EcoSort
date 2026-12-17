@@ -15,6 +15,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from recognition import ROOT_DATA, Classifier, decode, current, csv_rows
 from common import ROOT, read
+from item_display import detect, overlay, POLICY, UNKNOWN
 from experiment import RULES
 
 st.set_page_config(
@@ -23,7 +24,7 @@ st.set_page_config(
 WEB = ROOT / "web"
 GUIDE = read(ROOT / "configs/web_rules.yaml")
 CATS = GUIDE["categories"]
-ITEMS = read(ROOT / "configs/detection_v2.yaml")["classes"]
+
 DETDIR = Path(os.getenv("ECOSORT_DET", "/root/autodl-tmp/EcoSort_Detection_v2"))
 DEVICE = os.getenv("ECOSORT_DEVICE", "cpu")
 camera = components.declare_component("eco_capture", path=str(WEB / "camera"))
@@ -58,24 +59,6 @@ def load_model(path, stamp, det, device):
     return model, Lock()
 
 
-def detect(model, image):
-    """独立 YOLO 检测，不将框传给四分类器。"""
-    result = model.predict(image, device=DEVICE, conf=0.35, verbose=False)[0]
-    objects = []
-    for b in result.boxes:
-        name = result.names[int(b.cls.item())]
-        suggestion = next((c for c in CATS if name in CATS[c]["items"]), None)
-        objects.append(
-            dict(
-                item=ITEMS.get(name, name),
-                confidence=float(b.conf.item()),
-                category=suggestion,
-                xyxy=b.xyxy[0].tolist(),
-            )
-        )
-    return dict(objects=objects), Image.fromarray(result.plot()[:, :, ::-1])
-
-
 def classify_card(r):
     """拒识时不输出强制分类，保留模型最高分。"""
     if r["accepted"]:
@@ -84,8 +67,8 @@ def classify_card(r):
     else:
         msg = "请重新拍摄单一主体或人工确认材质、污染状态。"
         if r["threshold"] is None:
-            msg = "验证集没有找到满足目标的阈值，当前暂停自动判断。"
-        badge("信息不足，需人工确认", msg, "#996122")
+            msg = "该类的验证样本不足或未达到精度目标，当前暂停自动判断。"
+        badge("无法判断", msg, "#996122")
     st.caption(f"最高置信分数 {r['confidence']:.1%} · 模型推理 {r['ms']:.0f} ms")
     if r["accepted"]:
         for c, v in sorted(r["probabilities"].items(), key=lambda x: -x[1]):
@@ -101,19 +84,23 @@ def classify_card(r):
     )
 
 
-def detection_card(r, annotated):
-    """列出每个检测框，未知电池等一律要求补充信息。"""
-    st.image(annotated, use_container_width=True)
+def detection_card(r, image):
+    """逐框显示物品和投放判断，区分物品未知和投放规则不确定。"""
     if not r["objects"]:
-        st.info("没有检出支持的物品，请换个角度或靠近拍摄。")
+        badge(UNKNOWN, r["reason"], "#996122")
+        return
+    st.image(overlay(image, r["objects"]), use_container_width=True)
     for idx, o in enumerate(r["objects"], 1):
         c = o["category"]
-        st.markdown(f"**{idx}. {o['item']}　{o['confidence']:.1%}**")
-        if c:
-            st.caption("候选投放类别 · " + c + "　" + CATS[c]["tip"])
-        else:
-            st.caption("信息不足，需人工确认具体类型、材质和残留物。")
-    st.caption("检测框展示门槛 0.35，独立于分类验证阈值。")
+        color = CATS[c]["color"] if c in CATS else "#996122"
+        badge(
+            f"{idx} · {o['item']}  {o['confidence']:.1%}",
+            f"投放候选 · {c}。{o['tip']}",
+            color,
+        )
+    st.caption(
+        f"分数来自物品检测，未评估污染状态。低于 {r['threshold']:.0%} 的候选标为无法判断。"
+    )
 
 
 def examples():
@@ -203,21 +190,24 @@ def scanner():
     with left:
         with st.container(border=True):
             heading("01", "选择识别方式")
+            choices = sorted(
+                DETDIR.glob("runs/*/weights/best.pt"), reverse=True
+            ) + sorted(
+                ROOT_DATA.glob("runs/formal/yolo11n_*/detect/weights/best.pt"),
+                reverse=True,
+            )
             kind = st.radio(
                 "识别任务",
-                ["单物品分类", "多物品检测"],
+                ["单物品识别", "多物品检测", "四分类"],
+                index=0 if choices else 2,
                 horizontal=True,
                 label_visibility="collapsed",
             )
-            det = kind == "多物品检测"
+            det = kind != "四分类"
+            single = kind == "单物品识别"
+            threshold = None
             folder = current(ROOT_DATA)
             if det:
-                choices = sorted(
-                    DETDIR.glob("runs/*/weights/best.pt"), reverse=True
-                ) + sorted(
-                    ROOT_DATA.glob("runs/formal/yolo11n_*/detect/weights/best.pt"),
-                    reverse=True,
-                )
                 weight = (
                     st.selectbox(
                         "检测权重",
@@ -229,7 +219,22 @@ def scanner():
                     if choices
                     else None
                 )
+                if weight:
+                    st.caption(
+                        "基础版只支持五类包装。"
+                        if weight.parents[1].name == "detect"
+                        else "增强版 · 物品名称以当前检测权重的标签为准。"
+                    )
+                threshold = st.slider(
+                    "物品确认门槛",
+                    0.35,
+                    0.95,
+                    POLICY["accept"],
+                    0.05,
+                    help="仅控制网页展示。提高门槛会减少误报，也可能漏检。",
+                )
             else:
+                st.caption("只判断四大类，查看具体名称和框请选择单物品识别。")
                 weight = folder / "best.pth" if folder else None
             mode = st.radio(
                 "图像来源",
@@ -267,7 +272,7 @@ def scanner():
                     )
             st.caption(
                 "建议主体清晰、光线均匀。多件物品请尽量减少遮挡。"
-                if det
+                if det and not single
                 else "一次拍摄一件物品，避免杂乱背景。"
             )
     with right:
@@ -285,19 +290,35 @@ def scanner():
             else:
                 try:
                     stamp = weight.stat().st_mtime_ns
-                    sig = (str(weight), stamp, hashlib.sha256(raw).hexdigest())
+                    sig = (
+                        kind,
+                        threshold,
+                        str(weight),
+                        stamp,
+                        hashlib.sha256(raw).hexdigest(),
+                    )
                     if st.session_state.get("sig") != sig:
                         model, guard = load_model(weight, stamp, det, DEVICE)
                         with guard:
-                            result, annotated = (
-                                detect(model, image)
+                            result = (
+                                detect(model, image, DEVICE, single, threshold)
                                 if det
-                                else (model.predict(image), None)
+                                else model.predict(image)
                             )
-                        st.session_state.update(sig=sig, output=(result, annotated))
-                    result, annotated = st.session_state.output
+                            result.update(
+                                mode=kind,
+                                weight=weight.parents[1].name if det else folder.name,
+                            )
+                            if not det:
+                                result["category"] = (
+                                    result["prediction"]
+                                    if result["accepted"]
+                                    else UNKNOWN
+                                )
+                        st.session_state.update(sig=sig, output=result)
+                    result = st.session_state.output
                     if det:
-                        detection_card(result, annotated)
+                        detection_card(result, image)
                     else:
                         classify_card(result)
                         if mode != "摄像头" and st.button(
@@ -331,7 +352,7 @@ def scanner():
     examples()
     with st.expander("操作说明与识别边界"):
         st.write(
-            "单件物品选择分类，可同时看到各类分数。多件选择检测，只识别模型支持的细类。相机需 HTTPS 或 localhost 和浏览器授权。定时模式在上一帧处理完成后等待 5 或 10 秒再采样，离开页面停止。"
+            "单物品识别和多物品检测使用独立检测器。四分类显示各类分数和热力图。无法判断是拒识状态，不是训练类别。相机需 HTTPS 或 localhost 和浏览器授权。定时模式在上一帧处理完成后等待 5 或 10 秒再采样，离开页面停止。"
         )
         st.write(
             "每次只提交一张图片或采样帧到服务器，不录制视频。低分拒识无法保证识别所有非垃圾输入。请勿提交包含个人隐私的照片。"
