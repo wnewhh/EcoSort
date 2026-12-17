@@ -1,4 +1,4 @@
-"""EcoSort 网页。两种模型独立运行，无分类和检测级联。"""
+"""EcoSort 网页。单物品和多物品共用检测模型。"""
 
 import base64
 import hashlib
@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from recognition import ROOT_DATA, Classifier, decode, current, csv_rows
+from recognition import ROOT_DATA, decode, csv_rows
 from common import ROOT, read
 from item_display import detect, overlay, POLICY, UNKNOWN
 from experiment import RULES
@@ -47,41 +47,28 @@ def badge(text, tip, color):
     )
 
 
+def model_choices():
+    """对外显示短名称，同类模型按运行目录倒序区分，内部仍使用实际路径。"""
+    options = {}
+    for title, paths in (
+        ("YOLO11n 增强版", DETDIR.glob("runs/*/weights/best.pt")),
+        (
+            "YOLO11n 基础版",
+            ROOT_DATA.glob("runs/formal/yolo11n_*/detect/weights/best.pt"),
+        ),
+    ):
+        for index, path in enumerate(sorted(paths, reverse=True)):
+            name = title if not index else f"{title} · 备选 {index}"
+            options[name] = path
+    return options
+
+
 @st.cache_resource(max_entries=3)
-def load_model(path, stamp, det, device):
-    """缓存模型，并串行访问共享预测器。"""
-    if det:
-        from ultralytics import YOLO
+def load_model(path, stamp, device):
+    """按文件修改时间和设备缓存检测器，串行访问共享预测器。"""
+    from ultralytics import YOLO
 
-        model = YOLO(str(path))
-    else:
-        model = Classifier(path.parent, device)
-    return model, Lock()
-
-
-def classify_card(r):
-    """拒识时不输出强制分类，保留模型最高分。"""
-    if r["accepted"]:
-        c = r["prediction"]
-        badge(c, CATS[c]["tip"], CATS[c]["color"])
-    else:
-        msg = "请重新拍摄单一主体或人工确认材质、污染状态。"
-        if r["threshold"] is None:
-            msg = "该类的验证样本不足或未达到精度目标，当前暂停自动判断。"
-        badge("无法判断", msg, "#996122")
-    st.caption(f"最高置信分数 {r['confidence']:.1%} · 模型推理 {r['ms']:.0f} ms")
-    if r["accepted"]:
-        for c, v in sorted(r["probabilities"].items(), key=lambda x: -x[1]):
-            color = CATS[c]["color"]
-            html(
-                f'<div class="note">{c}<span style="float:right">{v:.1%}</span></div><div class="bar"><div style="width:{v * 100}%;background:{color}"></div></div>'
-            )
-    th = r["threshold"]
-    st.caption(
-        "验证集阈值 "
-        + (f"{th:.2%}" if th is not None else "未达到目标")
-        + " · 分数不代表物品一定适合投放。"
-    )
+    return YOLO(str(path)), Lock()
 
 
 def detection_card(r, image):
@@ -98,9 +85,7 @@ def detection_card(r, image):
             f"投放候选 · {c}。{o['tip']}",
             color,
         )
-    st.caption(
-        f"分数来自物品检测，未评估污染状态。低于 {r['threshold']:.0%} 的候选标为无法判断。"
-    )
+    st.caption("分数表示物品识别的置信度。投放前请确认材质和污染情况。")
 
 
 def examples():
@@ -169,7 +154,13 @@ def dashboard():
         import pandas as pd
 
         st.subheader("训练与验证")
-        run = st.selectbox("实验版本", runs, format_func=lambda x: x.name)
+        run = st.selectbox(
+            "实验版本",
+            runs,
+            format_func=lambda x: "最近一次"
+            if x == runs[0]
+            else f"历史实验 {runs.index(x)}",
+        )
         if (run / "comparison.csv").exists():
             st.dataframe(
                 pd.read_csv(run / "comparison.csv"),
@@ -190,52 +181,21 @@ def scanner():
     with left:
         with st.container(border=True):
             heading("01", "选择识别方式")
-            choices = sorted(
-                DETDIR.glob("runs/*/weights/best.pt"), reverse=True
-            ) + sorted(
-                ROOT_DATA.glob("runs/formal/yolo11n_*/detect/weights/best.pt"),
-                reverse=True,
-            )
             kind = st.radio(
                 "识别任务",
-                ["单物品识别", "多物品检测", "四分类"],
-                index=0 if choices else 2,
+                ["单物品识别", "多物品检测"],
                 horizontal=True,
                 label_visibility="collapsed",
             )
-            det = kind != "四分类"
             single = kind == "单物品识别"
-            threshold = None
-            folder = current(ROOT_DATA)
-            if det:
-                weight = (
-                    st.selectbox(
-                        "检测权重",
-                        choices,
-                        format_func=lambda p: p.parents[1].name
-                        if p.parents[1].name != "detect"
-                        else p.parents[2].name,
-                    )
-                    if choices
-                    else None
-                )
-                if weight:
-                    st.caption(
-                        "基础版只支持五类包装。"
-                        if weight.parents[1].name == "detect"
-                        else "增强版 · 物品名称以当前检测权重的标签为准。"
-                    )
-                threshold = st.slider(
-                    "物品确认门槛",
-                    0.35,
-                    0.95,
-                    POLICY["accept"],
-                    0.05,
-                    help="仅控制网页展示。提高门槛会减少误报，也可能漏检。",
-                )
-            else:
-                st.caption("只判断四大类，查看具体名称和框请选择单物品识别。")
-                weight = folder / "best.pth" if folder else None
+            threshold = POLICY["accept"]
+            choices = model_choices()
+            selected = st.selectbox(
+                "模型选择", list(choices), placeholder="暂无可用模型"
+            )
+            weight = choices.get(selected)
+            if selected and "基础版" in selected:
+                st.caption("基础版支持五类包装。")
             mode = st.radio(
                 "图像来源",
                 ["图片上传", "摄像头", "拍照"],
@@ -272,69 +232,38 @@ def scanner():
                     )
             st.caption(
                 "建议主体清晰、光线均匀。多件物品请尽量减少遮挡。"
-                if det and not single
+                if not single
                 else "一次拍摄一件物品，避免杂乱背景。"
             )
     with right:
         with st.container(border=True):
             heading("02", "识别结果")
             if not weight or not weight.is_file():
-                st.info("暂未找到检测权重。" if det else "等待正式四分类模型完成验证。")
+                st.info("暂无可用模型，请在模型准备好后刷新页面。")
             elif not image:
                 html(
                     '<div class="empty"><svg width="63" height="60" viewBox="0 0 60 60" stroke="#258363" fill="none" stroke-width="3" stroke-linecap="round"><path d="M9 21V10H21M39 10H51V21M9 39V50H21M39 50H51V39"/><path d="M21 37Q15 20 41 19Q42 42 21 37L33 26" fill="#d1f1b8"/></svg><strong>等待识别</strong>上传图片或打开摄像头</div>'
                 )
-                st.caption(
-                    ("YOLO11n" if det else folder.name) + " 已就绪 · 推理设备 " + DEVICE
-                )
+                st.caption(f"{selected} 已就绪")
             else:
                 try:
                     stamp = weight.stat().st_mtime_ns
                     sig = (
                         kind,
+                        selected,
                         threshold,
                         str(weight),
                         stamp,
                         hashlib.sha256(raw).hexdigest(),
                     )
                     if st.session_state.get("sig") != sig:
-                        model, guard = load_model(weight, stamp, det, DEVICE)
+                        model, guard = load_model(weight, stamp, DEVICE)
                         with guard:
-                            result = (
-                                detect(model, image, DEVICE, single, threshold)
-                                if det
-                                else model.predict(image)
-                            )
-                            result.update(
-                                mode=kind,
-                                weight=weight.parents[1].name if det else folder.name,
-                            )
-                            if not det:
-                                result["category"] = (
-                                    result["prediction"]
-                                    if result["accepted"]
-                                    else UNKNOWN
-                                )
+                            result = detect(model, image, DEVICE, single, threshold)
+                        result.update(mode=kind, model=selected)
                         st.session_state.update(sig=sig, output=result)
                     result = st.session_state.output
-                    if det:
-                        detection_card(result, image)
-                    else:
-                        classify_card(result)
-                        if mode != "摄像头" and st.button(
-                            "查看模型关注区域 · Grad-CAM"
-                        ):
-                            classifier, mutex = load_model(weight, stamp, False, DEVICE)
-                            with mutex:
-                                heat = classifier.explain(image)
-                            if heat is None:
-                                st.caption("当前图片没有稳定的正向响应。")
-                            else:
-                                st.image(
-                                    heat,
-                                    width=224,
-                                    caption="模型中心裁剪视图 · 暖色表示对最高分输出贡献较大的区域。热图不能证明判断正确。",
-                                )
+                    detection_card(result, image)
                     st.download_button(
                         "保存本次结果",
                         json.dumps(result, ensure_ascii=False, indent=2).encode(),
@@ -342,7 +271,7 @@ def scanner():
                         "application/json",
                     )
                 except Exception as exc:
-                    st.error("识别未完成，请检查权重、依赖和设备，或切换到 CPU。")
+                    st.error("识别未完成，请尝试切换模型或重新上传。")
                     st.caption(type(exc).__name__)
             st.markdown(f"[投放依据 · {GUIDE['basis']}]({RULES['source']})")
     if ack and ack != st.session_state.get("ack"):
@@ -352,7 +281,7 @@ def scanner():
     examples()
     with st.expander("操作说明与识别边界"):
         st.write(
-            "单物品识别和多物品检测使用独立检测器。四分类显示各类分数和热力图。无法判断是拒识状态，不是训练类别。相机需 HTTPS 或 localhost 和浏览器授权。定时模式在上一帧处理完成后等待 5 或 10 秒再采样，离开页面停止。"
+            "单件物品请放在画面中央。多件物品尽量分开放置。无法判断时，请靠近主体或换个角度重拍。相机需 HTTPS 或 localhost 和浏览器授权。定时模式在上一帧处理完成后等待 5 或 10 秒再采样，离开页面停止。"
         )
         st.write(
             "每次只提交一张图片或采样帧到服务器，不录制视频。低分拒识无法保证识别所有非垃圾输入。请勿提交包含个人隐私的照片。"
