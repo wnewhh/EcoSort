@@ -20,6 +20,7 @@ from experiment import RULES
 import open_vocab as ov
 import guarded as gd
 import qwen_review as qr
+import deepseek_review as ds
 
 st.set_page_config(
     page_title="EcoSort · 上海垃圾分类助手", page_icon="🌱", layout="wide"
@@ -173,7 +174,7 @@ def qwen_worker():
     return qr.Worker()
 
 
-def qwen_evidence(answer):
+def visual_evidence(answer):
     """只展示视觉模型的观察，明确分数来自原分类器或检测器。"""
     st.text("物品候选 · " + answer["item"])
     st.text("条件映射 · " + answer["category"] + " ｜ " + answer.get("tag", "未匹配"))
@@ -207,8 +208,8 @@ def review_card(r):
 
 def classification_card(result):
     """显示四分类分数，拒识时不提供未经确认的投放建议。"""
-    if "qwen" in result:
-        qwen_evidence(result["qwen"])
+    if "qwen" in result or "deepseek" in result:
+        visual_evidence(result.get("deepseek") or result["qwen"])
         st.caption(f"EfficientNet-B0 原始预测 · {result['prediction']} {result['confidence']:.1%}")
     if result["accepted"]:
         category = result["category"]
@@ -231,10 +232,10 @@ def detection_card(r, image):
     for idx, o in enumerate(r["objects"], 1):
         c = o["category"]
         color = CATS[c]["color"] if c in CATS else "#996122"
-        if "qwen" in o:
+        if "qwen" in o or "deepseek" in o:
             st.image(image.crop(o["crop"]), width=156, caption=f"物品 {idx}")
             st.caption(f"YOLO 原始候选 · {o['label']} {o['confidence']:.1%}")
-            qwen_evidence(o["qwen"])
+            visual_evidence(o.get("deepseek") or o["qwen"])
             badge(f"{idx} · {c}", o["tip"], color)
             continue
         if "semantic" in o:
@@ -380,6 +381,11 @@ def scanner():
                     choices[qr.SINGLE] = paths["efficientnet_b0"]
                 if not single and "YOLO11n 增强版" in choices:
                     choices[qr.MULTI] = choices["YOLO11n 增强版"]
+            if os.getenv("DEEPSEEK_API_KEY"):
+                if single and "efficientnet_b0" in paths:
+                    choices[ds.SINGLE] = paths["efficientnet_b0"]
+                elif not single and "YOLO11n 增强版" in choices:
+                    choices[ds.MULTI] = choices["YOLO11n 增强版"]
             selected = st.selectbox(
                 "模型选择", list(choices), placeholder="暂无可用模型"
             )
@@ -388,7 +394,11 @@ def scanner():
             secondary = None
             review = selected == gd.TITLE
             use_qwen = selected in (qr.SINGLE, qr.MULTI)
-            if use_qwen:
+            cloud = selected in (ds.SINGLE, ds.MULTI)
+            if cloud:
+                scope = "当前照片" if single else f"最多 {qr.LIMIT} 张 YOLO 裁剪图"
+                st.info(f"点击云端识别后，将向 DeepSeek 发送{scope}，按 Token 计费。请避开隐私内容。仅支持上传和手动拍照。")
+            elif use_qwen:
                 st.caption("实验模式 · 本机 Qwen 独立辨认物品，条件不明或意见冲突时拒识。首次加载较慢。")
                 if not single:
                     st.caption(f"按检测分数逐个复核，最多 {qr.LIMIT} 个框。漏检物品无法复核。")
@@ -401,11 +411,11 @@ def scanner():
                 st.caption("直接判断上海垃圾类别。选择开放词汇检测器可查看每个物品的裁剪图。")
             elif selected and "基础版" in selected:
                 st.warning("基础版只支持五类包装，其他物品可能被误认。优先使用增强版。")
-            if selected and not classify and not use_qwen:
+            if selected and not classify and not use_qwen and not cloud:
                 st.caption("已启用逐框图文复核，冲突时暂停投放建议。" if semantic else "未开启逐框复核。使用 bash scripts/open.sh review 启动可启用。")
             mode = st.radio(
                 "图像来源",
-                ["图片上传", "摄像头", "拍照"],
+                ["图片上传", "拍照"] if cloud else ["图片上传", "摄像头", "拍照"],
                 horizontal=True,
                 label_visibility="collapsed",
             )
@@ -448,7 +458,7 @@ def scanner():
                 html(
                     '<div class="empty"><svg width="63" height="60" viewBox="0 0 60 60" stroke="#258363" fill="none" stroke-width="3" stroke-linecap="round"><path d="M9 21V10H21M39 10H51V21M9 39V50H21M39 50H51V39"/><path d="M21 37Q15 20 41 19Q42 42 21 37L33 26" fill="#d1f1b8"/></svg><strong>等待识别</strong>上传图片或打开摄像头</div>'
                 )
-                st.caption(f"已选择 {selected}，上传后自动识别。")
+                st.caption(f"已选择 {selected}，上传后点击云端识别。" if cloud else f"已选择 {selected}，上传后自动识别。")
             else:
                 try:
                     stamp = weight.stat().st_mtime_ns
@@ -474,7 +484,7 @@ def scanner():
                                      (aux.parent / "val_predictions.csv").stat().st_mtime_ns,
                                      protocol.stat().st_mtime_ns if protocol.exists() else None, "crop")
                         stamp = (stamp, ov.cache(selected).name, ov.cache(selected).stat().st_mtime_ns)
-                    revision = (gd.PROMPTS.stat().st_mtime_ns, gd.WEIGHT.stat().st_mtime_ns) if semantic and not use_qwen and (review or not classify) else None
+                    revision = (gd.PROMPTS.stat().st_mtime_ns, gd.WEIGHT.stat().st_mtime_ns) if semantic and not use_qwen and not cloud and (review or not classify) else None
                     sig = (
                         revision,
                         secondary, aux_stamp, str(aux) if secondary else None,
@@ -485,6 +495,16 @@ def scanner():
                         stamp,
                         hashlib.sha256(raw).hexdigest(),
                     )
+                    if cloud and st.session_state.get("sig") != sig:
+                        if ack:
+                            st.session_state.ack = ack
+                        if not st.button("发送至 DeepSeek · 云端识别", type="primary", key="send_"+sig[-1]+selected):
+                            if ack:
+                                # 拍照组件通过下一次渲染解锁拍摄按钮。
+                                if st.session_state.get("cloud_ack") != ack:
+                                    st.session_state.cloud_ack = ack
+                                    st.rerun()
+                            st.stop()
                     if st.session_state.get("sig") != sig:
                         message = "图片已读取，正在加载模型并识别。首次使用需要稍等片刻。" if mode == "图片上传" else "正在识别画面…"
                         with st.spinner(message):
@@ -514,20 +534,26 @@ def scanner():
                                     result["classifier"] = secondary
                                 else:
                                     result = detect(model, image, DEVICE, single, threshold)
-                            if use_qwen:
+                            if cloud:
+                                ds.review(result, image, single)
+                            elif use_qwen:
                                 worker = qwen_worker()
                                 if classify:
                                     qr.apply_single(result, worker.predict(image))
                                 else:
                                     qr.apply_boxes(result, image, worker)
                             if not classify:
-                                if semantic and not use_qwen and result["objects"]:
+                                if semantic and not use_qwen and not cloud and result["objects"]:
                                     with semantic_lock:
                                         gd.verify_boxes(result, image, verifier)
                                 gd.finalize_objects(result)
                             result.update(mode=kind, model=selected)
                             st.session_state.update(sig=sig, output=result)
                     result = st.session_state.output
+                    if "api" in result:
+                        stats = result["api"]
+                        tokens = stats["tokens"].get("total_tokens", "未返回")
+                        st.caption(f"DeepSeek · {stats['images']} 张图 · {stats['ms']} ms · Token 总量 {tokens}。分数来自本地模型。")
                     if review:
                         review_card(result)
                     elif classify:
@@ -560,6 +586,8 @@ def scanner():
                         "ecosort.json",
                         "application/json",
                     )
+                except ds.CloudError as exc:
+                    st.error(str(exc))
                 except Exception as exc:
                     st.error("识别未完成，请尝试切换模型或重新上传。")
                     st.caption(type(exc).__name__)

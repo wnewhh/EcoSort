@@ -83,9 +83,9 @@ class Worker:
                 raise
 
 
-def apply_single(result, answer):
+def apply_single(result, answer, source="qwen"):
     """四分类保留原始结果，单独记录语义候选，不用弱证据强行改类。"""
-    result["qwen"] = answer
+    result[source] = answer
     result["base_accepted"] = result["accepted"]
     cat = answer["category"]
     if cat == UNKNOWN:
@@ -99,7 +99,7 @@ def apply_single(result, answer):
     result.update(accepted=not reason, category=UNKNOWN if reason else cat, reason=reason)
 
 
-def apply_boxes(result, image, worker):
+def apply_boxes(result, image, worker, answers=None, source="qwen"):
     """YOLO 提供位置，Qwen 独立命名，已知大类冲突时拒识。"""
     for i, obj in enumerate(result["objects"]):
         obj["original_item"] = obj["item"]
@@ -109,8 +109,8 @@ def apply_boxes(result, image, worker):
                        tip="超出本帧复核数量，请分批拍摄。")
             continue
         obj["crop"] = crop_box(obj["xyxy"], image.size)
-        ans = worker.predict(image.crop(obj["crop"]))
-        obj["qwen"] = ans
+        ans = answers[i] if answers is not None else worker.predict(image.crop(obj["crop"]))
+        obj[source] = ans
         cat = ans["category"]
         if not obj["identified"]:
             reason = obj["tip"]
