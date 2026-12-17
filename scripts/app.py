@@ -82,11 +82,51 @@ def model_choices(single):
     return options
 
 
+def web_calibration(folder, original):
+    """只放宽网页端 EfficientNet 的可回收物门槛，保留原评测协议。"""
+    category = "可回收物"
+    old = original.get("by_class", {}).get(category)
+    if folder.name != "efficientnet_b0" or old is None:
+        return original
+    rows = csv_rows(folder / "val_predictions.csv")
+    group = sorted(
+        (v for v in rows if v["prediction"] == category),
+        key=lambda v: -float(v["confidence"]),
+    )
+    # 最多接收该预测类的 97%，验证精确率至少 99.5%，同分不拆分。
+    limit = old
+    hits = 0
+    for i, row in enumerate(group, 1):
+        hits += int(row["truth"] == category)
+        score = float(row["confidence"])
+        if i * 100 > 97 * len(group) or score < original["threshold"]:
+            break
+        if score >= old or i < 30 or float(group[i]["confidence"]) == score:
+            continue
+        if hits / i >= max(0.995, original["target"]):
+            limit = score
+    if limit == old:
+        return original
+    limits = dict(original["by_class"])
+    limits[category] = limit
+    accepted = [
+        r for r in rows if limits[r["prediction"]] is not None
+        and float(r["confidence"]) >= limits[r["prediction"]]
+    ]
+    return dict(
+        original, by_class=limits, coverage=len(accepted) / len(rows),
+        accepted_accuracy=sum(r["prediction"] == r["truth"] for r in accepted)
+        / len(accepted),
+    )
+
+
 @st.cache_resource(max_entries=3)
 def load_model(path, stamp, device):
     """按文件修改时间和设备缓存检测器，串行访问共享预测器。"""
     if path.suffix == ".pth":
-        return Classifier(path.parent, device), Lock()
+        model = Classifier(path.parent, device)
+        model.cal = web_calibration(path.parent, model.cal)
+        return model, Lock()
     from ultralytics import YOLO
 
     return YOLO(str(path)), Lock()
