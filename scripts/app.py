@@ -211,11 +211,11 @@ def classification_card(result):
     if "qwen" in result or "deepseek" in result:
         visual_evidence(result.get("deepseek") or result["qwen"])
         st.caption(f"EfficientNet-B0 原始预测 · {result['prediction']} {result['confidence']:.1%}")
-        if result.get("decision_source") == "dominant_unmapped":
-            st.caption("按四分类分数领先判定；DeepSeek 确认主体明确，但上海规则词表未覆盖该物品。")
-        elif result.get("decision_source") == "dominant_agreed":
-            st.caption("按四分类分数领先判定，且与 DeepSeek 的物品分类一致。")
-    if result["accepted"]:
+    if result.get("decision_source") == "dominant_local":
+        category = result["category"]
+        badge(category, "这是图像模型的分类，未核实材质、成分或残留。请按实际情况确认后投放。", CATS[category]["color"])
+        st.caption("EfficientNet-B0 本地直判 · 未发送图片，未调用 DeepSeek。")
+    elif result["accepted"]:
         category = result["category"]
         badge(category, CATS[category]["tip"], CATS[category]["color"])
     else:
@@ -400,8 +400,10 @@ def scanner():
             use_qwen = selected in (qr.SINGLE, qr.MULTI)
             cloud = selected in (ds.SINGLE, ds.MULTI)
             if cloud:
-                scope = "当前照片" if single else f"最多 {qr.LIMIT} 张 YOLO 裁剪图"
-                st.info(f"点击云端识别后，将向 DeepSeek 发送{scope}，按 Token 计费。请避开隐私内容。仅支持上传和手动拍照。")
+                if single:
+                    st.info("最高分 ≥70% 且领先第二名 ≥50 个百分点时，本地直接显示类别。否则将照片发送至 DeepSeek 复核并按 Token 计费。请避开隐私内容。")
+                else:
+                    st.info(f"点击云端识别后，将向 DeepSeek 发送最多 {qr.LIMIT} 张 YOLO 裁剪图，按 Token 计费。请避开隐私内容。仅支持上传和手动拍照。")
             elif use_qwen:
                 st.caption("实验模式 · 本机 Qwen 独立辨认物品，条件不明或意见冲突时拒识。首次加载较慢。")
                 if not single:
@@ -490,7 +492,7 @@ def scanner():
                         stamp = (stamp, ov.cache(selected).name, ov.cache(selected).stat().st_mtime_ns)
                     revision = (gd.PROMPTS.stat().st_mtime_ns, gd.WEIGHT.stat().st_mtime_ns) if semantic and not use_qwen and not cloud and (review or not classify) else None
                     sig = (
-                        revision,
+                        revision, "dominant-local-v2" if cloud and single else None,
                         secondary, aux_stamp, str(aux) if secondary else None,
                         kind,
                         selected,
@@ -502,7 +504,8 @@ def scanner():
                     if cloud and st.session_state.get("sig") != sig:
                         if ack:
                             st.session_state.ack = ack
-                        if not st.button("发送至 DeepSeek · 云端识别", type="primary", key="send_"+sig[-1]+selected):
+                        label = "开始识别（需要时调用 DeepSeek）" if single else "发送至 DeepSeek · 云端识别"
+                        if not st.button(label, type="primary", key="send_"+sig[-1]+selected):
                             if ack:
                                 # 拍照组件通过下一次渲染解锁拍摄按钮。
                                 if st.session_state.get("cloud_ack") != ack:

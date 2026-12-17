@@ -46,42 +46,36 @@ class Cloud(unittest.TestCase):
         return dict(prediction=prediction, accepted=accepted,
                     probabilities={c: high if c == prediction else rest for c in ds.qr.CATS})
 
-    def test_dominance_with_agreement(self):
-        self.reply([self.row])
-        result = self.single_result(high=.70)
-        ds.review(result, self.image, True)
-        self.assertTrue(result["accepted"])
-        self.assertFalse(result["base_accepted"])
-        self.assertEqual(result["decision_source"], "dominant_agreed")
-
-    def test_clear_unmapped(self):
-        self.reply([dict(self.row, tag=ds.UNMAPPED)])
-        result = self.single_result()
+    def test_clear_lead_bypasses_api_even_at_boundary(self):
+        result = dict(prediction="湿垃圾", accepted=False, reason="之前未通过门槛",
+                      probabilities={"湿垃圾":.70, "干垃圾":.20, "有害垃圾":.07, "可回收物":.03})
+        os.environ.pop("DEEPSEEK_API_KEY")
         ds.review(result, self.image, True)
         self.assertEqual(result["category"], "湿垃圾")
-        self.assertEqual(result["decision_source"], "dominant_unmapped")
+        self.assertEqual(result["decision_source"], "dominant_local")
+        self.assertTrue(result["accepted"])
+        self.assertFalse(result["base_accepted"])
+        self.assertEqual(result["reason"], "")
+        self.assertNotIn("api", result)
+        self.conn.request.assert_not_called()
 
-    def test_dominance_does_not_bypass_rejection(self):
+    def test_weak_or_invalid_distribution_uses_api(self):
+        self.reply([dict(self.row, clear=False)])
         cases = [
-            (self.row, self.single_result("干垃圾", accepted=True)),
-            (dict(self.row, tag=ds.UNMAPPED, clear=False), self.single_result()),
-            (dict(self.row, tag="类型不明的电池"), self.single_result()),
-            (dict(self.row, tag=ds.UNMAPPED), self.single_result("有害垃圾")),
-            (dict(self.row, tag=ds.UNMAPPED), self.single_result(high=.69)),
-            (dict(self.row, tag=ds.UNMAPPED, evidence=""), self.single_result()),
-            (dict(self.row, tag=ds.UNMAPPED), dict(self.single_result(), probabilities={})),
+            self.single_result(high=.69),
+            dict(self.single_result(), probabilities={"湿垃圾":.71, "干垃圾":.25,
+                                                     "可回收物":.02, "有害垃圾":.02}),
+            dict(self.single_result(), probabilities={}),
+            dict(self.single_result(), probabilities={"湿垃圾":.91, "干垃圾":.15,
+                                                      "可回收物":.04, "有害垃圾":.00}),
         ]
-        close = self.single_result(high=.71)
-        close["probabilities"] = dict(zip(("湿垃圾","干垃圾","可回收物","有害垃圾"),
-                                          (.71, .25, .02, .02)))
-        cases.append((dict(self.row, tag=ds.UNMAPPED), close))
-        for row, result in cases:
-            with self.subTest(row=row, result=result):
-                self.reply([row])
+        for result in cases:
+            with self.subTest(result=result):
                 ds.review(result, self.image, True)
                 self.assertFalse(result["accepted"])
                 self.assertEqual(result["category"], ds.qr.UNKNOWN)
-                self.assertNotIn("decision_source", result)
+                self.assertIn("api", result)
+        self.assertEqual(self.conn.request.call_count, len(cases))
 
     def test_batch(self):
         """乱序返回仍按照片编号配对，只发送一次。"""
