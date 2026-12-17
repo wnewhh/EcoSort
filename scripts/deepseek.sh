@@ -11,7 +11,7 @@ fi
 export DEEPSEEK_API_KEY
 export ECOSORT_DEVICE="${ECOSORT_DEVICE:-cuda:0}"
 export ECOSORT_HOST=127.0.0.1
-unset ECOSORT_QWEN ECOSORT_SEMANTIC
+unset ECOSORT_SEMANTIC
 # 已有 CLIP 时保留本地复核，不触发任何模型下载。
 if [[ -s "${ECOSORT_OPEN:-/root/autodl-tmp/EcoSort_Open}/ViT-B-32.pt" ]]; then
   export ECOSORT_SEMANTIC=1

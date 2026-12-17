@@ -1,6 +1,6 @@
 # EcoSort 项目总结与视觉语言扩展
 
-截至 2026-12-17。系统采用上海市[生活垃圾分类投放指引（2024版）](https://lhsr.sh.gov.cn/srgl/20240806/40b9feaa-53db-472f-8a6b-2c3cf0465def.html)。四个训练类别为可回收物、有害垃圾、湿垃圾、干垃圾。“无法判断”是系统拒识状态，不计作第五个训练类别。
+截至 2026-12-18。系统采用上海市[生活垃圾分类投放指引（2024版）](https://lhsr.sh.gov.cn/srgl/20240806/40b9feaa-53db-472f-8a6b-2c3cf0465def.html)。四个训练类别为可回收物、有害垃圾、湿垃圾、干垃圾。“无法判断”是系统拒识状态，不计作第五个训练类别。
 
 ## 数据来源和用途
 
@@ -43,25 +43,12 @@ Grounding DINO 文本定位、SAM 分割取紧框，仅用于扩充训练图。1
 
 网页支持上传、拍照和定时采样，按设备请求 1080p。单物品保留单模型、三模型投票和 CLIP 复核。四分类拒识门槛从验证集估计，网页对 EfficientNet-B0 的可回收物另有验证集校准。检测展示与确认门槛为 0.25 和 0.60。逐框复核、分数、拒识原因、Grad-CAM 与 JSON 保存便于失败分析。既有截图参与过提示词改进，后续请用新场景验证，原测试集不用于继续调参。
 
-## Qwen2.5-VL-7B-Instruct 扩展
+## 最终网页与 DeepSeek
 
-[模型说明](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct) · [ModelScope 下载源](https://modelscope.cn/models/Qwen/Qwen2.5-VL-7B-Instruct)。预训练推理，无新增训练和付费 API。权重、分词和配置文件合计约 16.60 GB，建议预留 30 GB 可用磁盘。需要可用 NVIDIA GPU，先停止旧网页和不再使用的 GPU 任务。通过原 SSH 隧道访问 localhost:8501，勿在公开仓库放密钥。
+网页保留两个任务。单物品模式以 EfficientNet-B0 为主，也提供另外两个分类器和本地多模型复核。多物品优先使用增强版 YOLO11n，按编号显示检测框与裁剪图。分类概率和检测分数均由本地模型提供。
 
-在 AutoDL JupyterLab 终端首次执行以下命令。
+单物品云端模式仅在最高分至少 70% 且领先第二名至少 50 个百分点时直接展示本地类别。是否已经废弃、是否有污染和残留另行判断。否则要求本地通过门槛且与语义候选一致。高分仍可能误判，网页策略没有改变原验证集指标。
 
-```bash
-cd /root/autodl-tmp/EcoSort
-source /root/.virtualenvs/EcoSort/bin/activate
-git pull --ff-only origin main
-df -h /root/autodl-tmp
-nvidia-smi
-bash scripts/qwen.sh deploy
-```
+多物品云端模式一次提交最多六个局部裁剪图。DeepSeek 不能复核漏检目标。未取得可用依据时不确认投放。网页保留手动拍照和上传，定时采样仅用于本地模型。
 
-脚本在 /root/autodl-tmp/EcoSort_Qwen 安装独立 Python 3.11 环境。网页继续使用原 Python 3.8 和已备好的 open.sh review 环境。脚本先安装依赖并检查 GPU，再下载 5 个权重分片和 10 个辅助文件，按 configs/qwen_files.json 核对 SHA-256，用灰色图片试推理，随后启动网页。试推理仅检查生成流程，不计入准确率。首次在页面选择扩展并上传图片时会重新加载权重。使用本地管道，无需新增端口。普通网络中断可重新运行 deploy 续传。完整文件校验失败时先保留异常文件并核对来源。下载阶段如出现锁冲突，检查是否重复启动。
-
-后续启动用 `bash scripts/qwen.sh start`。分步排错可分别运行 `bash scripts/qwen.sh install`、`bash scripts/qwen.sh download`、`bash scripts/qwen.sh check`。检查显存前先停网页，避免两份权重同时占用。回退用 `ECOSORT_DEVICE=cuda:0 bash scripts/open.sh review`。
-
-- 单物品选择「Qwen 物品识别 + EfficientNet-B0」。Qwen 独立生成物品、可见依据和词条。根据 configs/qwen_rules.json 映射候选，分类器通过门槛且同类时才确认。冲突、词表外和条件不明时拒识。展示的概率只属于分类器。
-- 多物品选择「YOLO11n 增强版 + Qwen」。YOLO 定位，每个框向外扩展 10%，按检测分数最多复核 6 个，其他框提示分批拍摄。低分、类别冲突或原规则要求人工复核时仍拒识。YOLO 漏检的物品无法进入该流程。
-- 该扩展与原 CLIP 模式独立。新增规则可能降低覆盖率，不能承诺准确率提升。保留原图、标注与导出结果，用同一批新样本比较拒识前准确率、拒识率、接收后准确率、异常误接收率和端到端耗时。没有真实 GPU 结果之前不得报告扩展性能。
+参阅 [DeepSeek 调用说明](DEEPSEEK.md)。扩展版尚未完成独立盲测，不能把分类器的验证结果写成系统综合准确率。

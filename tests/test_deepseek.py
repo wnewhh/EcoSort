@@ -44,7 +44,7 @@ class Cloud(unittest.TestCase):
     def single_result(self, prediction="湿垃圾", high=.92, accepted=False):
         rest = (1 - high) / 3
         return dict(prediction=prediction, accepted=accepted,
-                    probabilities={c: high if c == prediction else rest for c in ds.qr.CATS})
+                    probabilities={c: high if c == prediction else rest for c in ds.vr.CATS})
 
     def test_clear_lead_retains_class_and_cloud_evidence(self):
         self.reply([dict(self.row, item="透明玻璃杯", tag="非垃圾", clear=False,
@@ -92,7 +92,7 @@ class Cloud(unittest.TestCase):
             with self.subTest(result=result):
                 ds.review(result, self.image, True)
                 self.assertFalse(result["accepted"])
-                self.assertEqual(result["category"], ds.qr.UNKNOWN)
+                self.assertEqual(result["category"], ds.vr.UNKNOWN)
                 self.assertIn("api", result)
         self.assertEqual(self.conn.request.call_count, len(cases))
 
