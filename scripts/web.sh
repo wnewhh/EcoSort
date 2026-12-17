@@ -12,7 +12,8 @@ case "${1:-start}" in
     ;;
   start)
     # 通过 --target 安装时，Streamlit 可能误判为开发模式，导致指定端口失败。
-    exec "$py" -m streamlit run scripts/app.py --global.developmentMode=false --server.address "${ECOSORT_HOST:-127.0.0.1}" --server.port "${ECOSORT_PORT:-8501}" --server.headless true
+    # AutoDL 多进程共享 inotify 配额；不监听源码，更新代码后重启即可。
+    exec "$py" -m streamlit run scripts/app.py --global.developmentMode=false --server.fileWatcherType=none --server.address "${ECOSORT_HOST:-127.0.0.1}" --server.port "${ECOSORT_PORT:-8501}" --server.headless true
     ;;
   *) echo '用法 bash scripts/web.sh install 或 bash scripts/web.sh start'; exit 2;;
 esac

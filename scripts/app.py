@@ -386,7 +386,7 @@ def scanner():
                 html(
                     '<div class="empty"><svg width="63" height="60" viewBox="0 0 60 60" stroke="#258363" fill="none" stroke-width="3" stroke-linecap="round"><path d="M9 21V10H21M39 10H51V21M9 39V50H21M39 50H51V39"/><path d="M21 37Q15 20 41 19Q42 42 21 37L33 26" fill="#d1f1b8"/></svg><strong>等待识别</strong>上传图片或打开摄像头</div>'
                 )
-                st.caption(f"{selected} 已就绪")
+                st.caption(f"已选择 {selected}，上传后自动识别。")
             else:
                 try:
                     stamp = weight.stat().st_mtime_ns
@@ -422,31 +422,33 @@ def scanner():
                         hashlib.sha256(raw).hexdigest(),
                     )
                     if st.session_state.get("sig") != sig:
-                        if review:
-                            committee, verifier, guard = review_models(members, stamp, DEVICE, semantic)
-                        else:
-                            model, guard = load_model(weight, stamp, DEVICE)
-                        with guard:
+                        message = "图片已读取，正在加载模型并识别。首次使用需要稍等片刻。" if mode == "图片上传" else "正在识别画面…"
+                        with st.spinner(message):
                             if review:
-                                result = gd.predict(committee, image, verifier)
-                            elif classify:
-                                result = model.predict(image)
-                                result["category"] = (
-                                    result["prediction"]
-                                    if result["accepted"]
-                                    else UNKNOWN
-                                )
-                            elif secondary:
-                                classifier, guard2 = load_model(aux, aux_stamp, DEVICE)
-                                with guard2:
-                                    result = ov.joint(model, image, DEVICE, classifier, single)
-                                result["classifier"] = secondary
+                                committee, verifier, guard = review_models(members, stamp, DEVICE, semantic)
                             else:
-                                result = detect(model, image, DEVICE, single, threshold)
-                        if not classify:
-                            gd.finalize_objects(result)
-                        result.update(mode=kind, model=selected)
-                        st.session_state.update(sig=sig, output=result)
+                                model, guard = load_model(weight, stamp, DEVICE)
+                            with guard:
+                                if review:
+                                    result = gd.predict(committee, image, verifier)
+                                elif classify:
+                                    result = model.predict(image)
+                                    result["category"] = (
+                                        result["prediction"]
+                                        if result["accepted"]
+                                        else UNKNOWN
+                                    )
+                                elif secondary:
+                                    classifier, guard2 = load_model(aux, aux_stamp, DEVICE)
+                                    with guard2:
+                                        result = ov.joint(model, image, DEVICE, classifier, single)
+                                    result["classifier"] = secondary
+                                else:
+                                    result = detect(model, image, DEVICE, single, threshold)
+                            if not classify:
+                                gd.finalize_objects(result)
+                            result.update(mode=kind, model=selected)
+                            st.session_state.update(sig=sig, output=result)
                     result = st.session_state.output
                     if review:
                         review_card(result)
@@ -525,4 +527,3 @@ if page == "智能识别":
     scanner()
 else:
     dashboard()
-
