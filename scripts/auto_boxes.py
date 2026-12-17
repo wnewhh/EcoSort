@@ -186,7 +186,11 @@ def annotate(a, teacher=None):
         params["skip_supplement"] = True
     meta = folder / "settings.json"
     if meta.exists() and read(meta) != params:
-        raise ValueError("配置或基线变化，请指定新的 --work")
+        # 模型首次下载失败只留下设置，尚无自动标注时允许改用离线目录。
+        previous = read(meta)
+        previous["local"] = params["local"]
+        if previous != params or any(p != meta for p in folder.glob("*.json")):
+            raise ValueError("配置或基线变化，请指定新的 --work")
     save(meta, params)
     tried = Counter()
     got = Counter()

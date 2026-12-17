@@ -44,3 +44,18 @@ echo $!
 ## 自动标注组件导入失败
 
 若日志出现 AutoProcessor 导入失败，先确认旧任务已经退出，再运行 `bash scripts/boost.sh deps`。该命令单独检查四个组件，无需 GPU 或模型权重。检测到残缺时自动安装到新目录，通过验证才替换，旧目录保存在增强数据目录下的 .annotation-*.previous。正常后运行一次 full 即可复用现有数据。使用同一增强数据目录的任务共享文件锁，第二次启动会退出并返回 75。不要手工删除锁文件。
+
+## 无法连接 Hugging Face
+
+有两条独立的训练路线。一次只启动一个任务，现有训练进程退出后再操作。
+
+1. `bash scripts/boost.sh boxes` 跳过教师模型和全部自动框，仅使用原检测框、EDITHv2、Waste 和已有的 TACO 导出。不会下载 TACO。需要可用的 YOLO11n 预训练权重，可用 WEIGHTS 指定已有 yolo11n.pt 的绝对路径。此实验不能写成使用了自动框。
+2. 完整自动标注流程可按下面的顺序执行。models 使用普通 GET 下载 11 个文件，支持续传和 SHA-256 校验。默认从官方站点下载，若不可达可仅对 models 设定可信的 HTTPS 镜像 HF_ENDPOINT。下载程序不传入 Hugging Face 令牌。校验基准来自此前试跑通过的固定版本本地快照，见 configs/teacher_files.json。模型来源为 [Grounding DINO Tiny](https://huggingface.co/IDEA-Research/grounding-dino-tiny) 和 [SAM ViT Base](https://huggingface.co/facebook/sam-vit-base)。
+
+```bash
+D=/root/autodl-tmp/EcoSort_Detection_v2
+export MODEL_DIR="$D/teachers"
+bash scripts/boost.sh models && bash scripts/boost.sh full
+```
+
+也可在能联网且已装项目数据依赖的电脑运行 python scripts/teacher_files.py teachers，将生成的 teachers 目录整体复制到增强数据目录，再执行上述命令核验。已通过校验的文件不重复下载。若此前模型加载失败只留下 pseudo/settings.json，首次切换到本地模型路径可直接继续。已保存自动框时仍需保持原配置。若仅 TACO 网络不可用，可用 TACO=0 bash scripts/boost.sh full 保留自动标注并跳过 TACO 下载，报告以实际合并来源为准。

@@ -10,7 +10,7 @@ args=(--root "$root" --work "$work")
 mkdir -p "$work/manual" "$work/logs"
 # 避免两个进程同时安装依赖、发布数据或占用同一张卡。
 case "${1:-help}" in
-  sources|deps|full|local|prepare|train)
+  sources|deps|models|boxes|full|local|prepare|train)
     exec 9>>"$work/.boost.lock"
     flock -n 9 || { echo "增强任务正在运行，请勿重复启动"; exit 75; }
     ;;
@@ -45,6 +45,7 @@ ensure_annotation_lib() {
 }
 
 case "${1:-help}" in
+  models) "$py" -u scripts/teacher_files.py "${MODEL_DIR:-$work/teachers}"; exit ;;
   deps) ensure_annotation_lib; exit ;;
   sources)
     "$py" -u scripts/boost_sources.py --work "$work" --api edith waste
@@ -53,8 +54,8 @@ case "${1:-help}" in
     "$py" -u scripts/experiment.py --root "$root"
     "$py" -c 'import torch,ultralytics;print(torch.__version__,ultralytics.__version__,torch.cuda.get_device_name(0) if torch.cuda.is_available() else "无 CUDA")'
     df -h "$work";exit ;;
-  full|local|prepare|train) ;;
-  *) echo "用法 bash scripts/boost.sh check|deps|sources|prepare|full|local|train";exit 2;;
+  boxes|full|local|prepare|train) ;;
+  *) echo "用法 bash scripts/boost.sh check|deps|models|boxes|sources|prepare|full|local|train";exit 2;;
 esac
 exec > >(tee -a "$work/logs/$version.log") 2>&1
 echo "增强数据目录 $work  数据版本 $version"
@@ -71,7 +72,11 @@ for k,v in data.items():
 if not torch.cuda.is_available(): raise SystemExit("AutoDL 未检测到 CUDA，请检查开机方式")
 print("GPU",torch.cuda.get_device_name(0))
 PY
-if [[ "$1" != train ]]; then
+if [[ "$1" == boxes ]]; then
+  echo "只使用现成检测框，跳过教师模型和自动标注"
+  "$py" -u scripts/boost_sources.py --work "$work" edith waste
+  "$py" -u scripts/detection_data.py "${args[@]}" --version "$version" --no-pseudo
+elif [[ "$1" != train ]]; then
   if [[ "$1" == full ]]; then
     "$py" -u scripts/boost_sources.py --work "$work" edith waste
   else

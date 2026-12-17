@@ -173,10 +173,10 @@ def isolate(old, new):
     return kept, rejected
 
 
-def baseline(root, parts, work, cfg, binding, skipped):
+def baseline(root, parts, work, cfg, binding, skipped, no_pseudo=False):
     """原有检测框按名称重编码，仅接受来自训练清单的自动框。"""
     cache = work / "pseudo"
-    if cache.exists():
+    if not no_pseudo and cache.exists():
         settings = read(cache / "settings.json")
         if settings["models"] != MODELS or any(
             settings[k] != v for k, v in binding.items()
@@ -186,6 +186,8 @@ def baseline(root, parts, work, cfg, binding, skipped):
         for row in rows:
             pseudo = row["task"] == "classification"
             if pseudo:
+                if no_pseudo:
+                    continue
                 file = cache / (row["sha256"] + ".json")
                 if split != "train" or not file.is_file():
                     continue
@@ -316,7 +318,8 @@ def build(a):
             )
             new.extend(batch)
     additions, rejected = isolate(old, new)
-    rows = list(baseline(a.root, parts, a.work, cfg, binding, skipped))
+    no_pseudo = getattr(a, "no_pseudo", False)
+    rows = list(baseline(a.root, parts, a.work, cfg, binding, skipped, no_pseudo))
     # 只在新增验证集中出现的类别无法训练，整幅隔离，防止漏标成背景。
     trained = {
         b["name"]
@@ -351,7 +354,7 @@ def build(a):
         skipped=skipped,
         sources=sources,
         pseudo_settings=read(a.work / "pseudo/settings.json")
-        if (a.work / "pseudo/settings.json").is_file()
+        if not no_pseudo and (a.work / "pseudo/settings.json").is_file()
         else None,
         by_source=Counter(r["split"] + "/" + r["source"] for r in rows),
         isolated=len(rejected),
@@ -365,4 +368,5 @@ def build(a):
 if __name__ == "__main__":
     p = parser(__doc__)
     p.add_argument("--version", default="expanded")
+    p.add_argument("--no-pseudo", action="store_true", help="仅使用数据集已有检测框")
     build(p.parse_args())

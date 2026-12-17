@@ -80,3 +80,37 @@ class Boost(unittest.TestCase):
                     (cache / "index.json").rename(tmp)
                     self.assertEqual(taco_index(cache), {})
                     get.assert_called_once()
+
+    def test_resume_teacher(self):
+        """验证断点续传及错误摘要不会发布。"""
+        from teacher_files import fetch_file
+
+        with tempfile.TemporaryDirectory() as folder:
+            f = Path(folder) / "config.json"
+            tmp = f.with_name("config.json.part")
+            tmp.write_bytes(b"{}")
+            sha = digest(tmp)
+            tmp.write_bytes(b"{")
+            with patch("teacher_files.requests.get") as get:
+                r = get.return_value.__enter__.return_value
+                r.status_code = 206
+                r.headers = {"Content-Range": "bytes 1-1/2"}
+                r.iter_content.return_value = [b"}"]
+                fetch_file(f, "https://example.org/test", 2, sha)
+                self.assertEqual(get.call_args.kwargs["headers"]["Range"], "bytes=1-")
+                self.assertEqual(f.read_bytes(), b"{}")
+                tmp.write_bytes(b"xx")
+                f.rename(f.with_suffix(".saved"))
+                with self.assertRaises(ValueError):
+                    fetch_file(f, "https://example.org/test", 2, sha)
+                self.assertFalse(f.exists())
+
+    def test_no_pseudo(self):
+        """有残缺自动框目录也能显式跳过分类图片。"""
+        from detection_data import baseline
+
+        with tempfile.TemporaryDirectory() as folder:
+            w = Path(folder)
+            (w / "pseudo").mkdir()
+            parts = {"train": [{"task": "classification"}]}
+            self.assertEqual(list(baseline(w, parts, w, {}, {}, {}, True)), [])
