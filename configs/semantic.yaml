@@ -1,0 +1,51 @@
+# 用于预训练 CLIP 零样本比对，不用图片文件名、真实标签或场景编号。
+可回收物:
+  - a discarded empty plastic water bottle
+  - a plastic shampoo or detergent bottle
+  - a soda can or a metal food tin
+  - an empty glass bottle or glass jar
+  - clean plastic food containers
+  - cardboard boxes and flat cardboard
+  - a sheet of clean paper or old newspapers
+  - discarded clothing or shoes
+  - scrap metal and metal household items
+  - empty rigid recyclable packaging
+有害垃圾:
+  - expired medication pills in blister packs
+  - discarded prescription medicines and tablets
+  - a tube of medicinal ointment
+  - an insecticide spray can with its label
+  - a discarded bottle of nail polish
+湿垃圾:
+  - discarded fruit peels and cores
+  - fresh fruit and vegetable scraps
+  - discarded rice and leftover food
+  - vegetable leaves and wilted plants
+  - discarded bread or spoiled food
+  - used tea leaves or coffee grounds
+  - discarded egg shells
+干垃圾:
+  - a crumpled used paper tissue or wet wipe
+  - greasy soiled food wrappers and trash
+  - a discarded disposable utensil
+  - broken porcelain and ceramic shards
+  - a worn out toothbrush
+  - a dirty kitchen cleaning sponge
+  - cigarette butts and ash
+  - non recyclable mixed residual trash
+无法判断:
+  - a working electronic device in normal use
+  - a computer mouse, keyboard or smartphone
+  - a person holding personal belongings
+  - a room interior or furniture
+  - a book being read or a toy in use
+  - an intact ceramic mug in daily use
+  - a landscape, sky or an outdoor view
+  - a blank wall, desk surface or floor
+  - a blurry dark photo with no clear subject
+  - several unrelated objects on a cluttered table
+  - a battery of unknown chemical composition
+  - an unidentified chemical container or medicine package
+  - an electric light bulb, lamp tube or thermometer
+  - a shiny object of uncertain material
+  - an unidentifiable object

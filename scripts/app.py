@@ -18,6 +18,7 @@ from common import ROOT, read
 from item_display import detect, overlay, POLICY, UNKNOWN
 from experiment import RULES
 import open_vocab as ov
+import guarded as gd
 
 st.set_page_config(
     page_title="EcoSort · 上海垃圾分类助手", page_icon="🌱", layout="wide"
@@ -137,6 +138,30 @@ def load_model(path, stamp, device):
     return YOLO(str(path)), Lock()
 
 
+@st.cache_resource(max_entries=1)
+def review_models(paths, versions, device, semantic):
+    """单独缓存正式分类器，不沿用网页放宽阈值。"""
+    models = [Classifier(p.parent, device) for p in paths]
+    return models, gd.Semantic(device) if semantic else None, Lock()
+
+
+def review_card(r):
+    """最终类别优先展示，拒识时不显示投放建议。"""
+    if r["accepted"]:
+        c = r["category"]
+        badge(c, CATS[c]["tip"], CATS[c]["color"])
+    else:
+        badge(UNKNOWN, r["reason"] + " 请单独拍摄主体，或人工核实。", "#996122")
+    st.caption("请先确认物品已废弃。电池、灯管、药品或成分不清的容器请核实类型和残留，勿仅凭外观投放。")
+    st.caption(f"分类投票 {r['support']}/3 · 推理用时 {r['ms']:.0f} ms")
+    with st.expander("查看模型分数和复核依据"):
+        for v in r["votes"]:
+            note = "通过" if v["accepted"] else "低分"
+            st.write(f"{v['model']} · {v['prediction']} {v['confidence']:.1%} · {note}")
+        if r["semantic"]:
+            st.caption("图文比对候选 · " + r["semantic"]["category"] + "。仅用于交叉核对。")
+
+
 def classification_card(result):
     """显示四分类分数，拒识时不提供未经确认的投放建议。"""
     if result["accepted"]:
@@ -176,7 +201,7 @@ def detection_card(r, image):
             if not pred["accepted"]:
                 badge(UNKNOWN, "分类分数偏低，请换角度重拍。", "#996122")
             elif o["review"]:
-                badge(f"{c}（候选）", "投放前需人工确认。" + o["tip"], "#996122")
+                badge(UNKNOWN, o["tip"], "#996122")
             else:
                 badge(c, o["tip"], color)
             continue
@@ -293,13 +318,20 @@ def scanner():
             classifiers = {k: v for k, v in model_choices(True).items() if v.suffix == ".pth"}
             if classifiers:
                 choices.update(ov.available())
+            paths = {v.parent.name: v for v in classifiers.values()}
+            if single and all(n in paths for n in gd.NETWORKS):
+                choices = {gd.TITLE: paths[gd.NETWORKS[0]], **choices}
+            semantic = os.getenv("ECOSORT_SEMANTIC") == "1"
             selected = st.selectbox(
                 "模型选择", list(choices), placeholder="暂无可用模型"
             )
             weight = choices.get(selected)
             classify = weight is not None and weight.suffix == ".pth"
             secondary = None
-            if selected in ov.MODELS:
+            review = selected == gd.TITLE
+            if review:
+                st.caption("三模型投票与 CLIP 图文复核。无法确认时返回第五种结果「无法判断」。" if semantic else "三模型都通过各自门槛且判断一致才给出类别。语义复核未开启。")
+            elif selected in ov.MODELS:
                 secondary = st.selectbox("裁剪图分类模型", list(classifiers))
                 st.caption("实验模式 · 检测器找物品，分类模型判断投放类别。框偏移或属性不明时请人工核实。")
             elif classify:
@@ -365,6 +397,13 @@ def scanner():
                             (weight.parent / "val_predictions.csv").stat().st_mtime_ns,
                             protocol.stat().st_mtime_ns if protocol.exists() else None,
                         )
+                    if review:
+                        members = tuple(paths[n] for n in gd.NETWORKS)
+                        stamp = (stamp, tuple((str(p), p.stat().st_mtime_ns,
+                                  (p.parent / "val_predictions.csv").stat().st_mtime_ns)
+                                  for p in members), semantic,
+                                  gd.PROMPTS.stat().st_mtime_ns if semantic else None, DEVICE,
+                                  gd.WEIGHT.stat().st_mtime_ns if semantic else None)
                     aux_stamp = None
                     if secondary:
                         aux = classifiers[secondary]
@@ -383,9 +422,14 @@ def scanner():
                         hashlib.sha256(raw).hexdigest(),
                     )
                     if st.session_state.get("sig") != sig:
-                        model, guard = load_model(weight, stamp, DEVICE)
+                        if review:
+                            committee, verifier, guard = review_models(members, stamp, DEVICE, semantic)
+                        else:
+                            model, guard = load_model(weight, stamp, DEVICE)
                         with guard:
-                            if classify:
+                            if review:
+                                result = gd.predict(committee, image, verifier)
+                            elif classify:
                                 result = model.predict(image)
                                 result["category"] = (
                                     result["prediction"]
@@ -399,10 +443,14 @@ def scanner():
                                 result["classifier"] = secondary
                             else:
                                 result = detect(model, image, DEVICE, single, threshold)
+                        if not classify:
+                            gd.finalize_objects(result)
                         result.update(mode=kind, model=selected)
                         st.session_state.update(sig=sig, output=result)
                     result = st.session_state.output
-                    if classify:
+                    if review:
+                        review_card(result)
+                    elif classify:
                         classification_card(result)
                         if mode != "摄像头" and st.button(
                             "查看模型关注区域 · Grad-CAM"
@@ -445,7 +493,7 @@ def scanner():
     html("""
 <div class="howto">
   <div><b>1　选择识别方式</b>
-  <p>只看一件物品，选「单物品识别」。同一画面有多件物品，选「多物品检测」。</p>
+  <p>只看一件物品，优先选择「单物品识别」里的「多模型复核」。同一画面有多件物品，选「多物品检测」。</p>
   <p>想看每件物品的裁剪图，选择 YOLO-World 或 YOLOE，再选裁剪图分类模型。YOLO11n 保留原来的检测与规则映射功能。</p></div>
   <div><b>2　提供清晰画面</b>
   <p>上传图片或直接拍照。让主体占据画面中央，多件物品尽量分开摆放。</p>

@@ -16,6 +16,10 @@ case "${1:-start}" in
     ;;
   world) "$py" scripts/open_vocab.py YOLO-World ;;
   yoloe) "$py" scripts/open_vocab.py YOLOE ;;
+  review)
+    "$py" -c 'import sys;sys.path.insert(0,"scripts");import clip,open_vocab as ov;ov.HOME.mkdir(parents=True,exist_ok=True);ov.ensure("ViT-B-32.pt")'
+    export ECOSORT_SEMANTIC=1
+    exec bash scripts/web.sh start ;;
   start) exec bash scripts/web.sh start ;;
-  *) echo "用法 bash scripts/open.sh install|world|yoloe|start"; exit 2 ;;
+  *) echo "用法 bash scripts/open.sh install|world|yoloe|review|start"; exit 2 ;;
 esac
