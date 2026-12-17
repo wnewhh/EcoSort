@@ -211,6 +211,10 @@ def classification_card(result):
     if "qwen" in result or "deepseek" in result:
         visual_evidence(result.get("deepseek") or result["qwen"])
         st.caption(f"EfficientNet-B0 原始预测 · {result['prediction']} {result['confidence']:.1%}")
+        if result.get("decision_source") == "dominant_unmapped":
+            st.caption("按四分类分数领先判定；DeepSeek 确认主体明确，但上海规则词表未覆盖该物品。")
+        elif result.get("decision_source") == "dominant_agreed":
+            st.caption("按四分类分数领先判定，且与 DeepSeek 的物品分类一致。")
     if result["accepted"]:
         category = result["category"]
         badge(category, CATS[category]["tip"], CATS[category]["color"])

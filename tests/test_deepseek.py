@@ -40,6 +40,49 @@ class Cloud(unittest.TestCase):
         self.assertEqual(result["api"]["tokens"]["total_tokens"],100)
         self.assertNotIn("fixture-only",json.dumps(result))
 
+
+    def single_result(self, prediction="湿垃圾", high=.92, accepted=False):
+        rest = (1 - high) / 3
+        return dict(prediction=prediction, accepted=accepted,
+                    probabilities={c: high if c == prediction else rest for c in ds.qr.CATS})
+
+    def test_dominance_with_agreement(self):
+        self.reply([self.row])
+        result = self.single_result(high=.70)
+        ds.review(result, self.image, True)
+        self.assertTrue(result["accepted"])
+        self.assertFalse(result["base_accepted"])
+        self.assertEqual(result["decision_source"], "dominant_agreed")
+
+    def test_clear_unmapped(self):
+        self.reply([dict(self.row, tag=ds.UNMAPPED)])
+        result = self.single_result()
+        ds.review(result, self.image, True)
+        self.assertEqual(result["category"], "湿垃圾")
+        self.assertEqual(result["decision_source"], "dominant_unmapped")
+
+    def test_dominance_does_not_bypass_rejection(self):
+        cases = [
+            (self.row, self.single_result("干垃圾", accepted=True)),
+            (dict(self.row, tag=ds.UNMAPPED, clear=False), self.single_result()),
+            (dict(self.row, tag="类型不明的电池"), self.single_result()),
+            (dict(self.row, tag=ds.UNMAPPED), self.single_result("有害垃圾")),
+            (dict(self.row, tag=ds.UNMAPPED), self.single_result(high=.69)),
+            (dict(self.row, tag=ds.UNMAPPED, evidence=""), self.single_result()),
+            (dict(self.row, tag=ds.UNMAPPED), dict(self.single_result(), probabilities={})),
+        ]
+        close = self.single_result(high=.71)
+        close["probabilities"] = dict(zip(("湿垃圾","干垃圾","可回收物","有害垃圾"),
+                                          (.71, .25, .02, .02)))
+        cases.append((dict(self.row, tag=ds.UNMAPPED), close))
+        for row, result in cases:
+            with self.subTest(row=row, result=result):
+                self.reply([row])
+                ds.review(result, self.image, True)
+                self.assertFalse(result["accepted"])
+                self.assertEqual(result["category"], ds.qr.UNKNOWN)
+                self.assertNotIn("decision_source", result)
+
     def test_batch(self):
         """乱序返回仍按照片编号配对，只发送一次。"""
         self.reply([dict(self.row,id=2,clear=False),self.row])
