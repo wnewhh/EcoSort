@@ -1,4 +1,4 @@
-"""EcoSort 网页。单物品和多物品共用检测模型。"""
+"""EcoSort 网页。单物品优先分类，可独立选择检测器；多物品仅使用检测器。"""
 
 import base64
 import hashlib
@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from recognition import ROOT_DATA, decode, csv_rows
+from recognition import ROOT_DATA, Classifier, current, ranking, decode, csv_rows
 from common import ROOT, read
 from item_display import detect, overlay, POLICY, UNKNOWN
 from experiment import RULES
@@ -47,9 +47,28 @@ def badge(text, tip, color):
     )
 
 
-def model_choices():
+def model_choices(single):
     """对外显示短名称，同类模型按运行目录倒序区分，内部仍使用实际路径。"""
     options = {}
+    if single:
+        names = {
+            "efficientnet_b0": "EfficientNet-B0",
+            "resnet18": "ResNet18",
+            "mobilenet_v3_small": "MobileNetV3-Small",
+        }
+        winner = current(ROOT_DATA)
+        if winner:
+            # 先列出已锁定的优胜模型，否则使用最新正式运行的验证排名。
+            folders = [winner] + [
+                winner.parent / r["model"] for r in ranking(winner.parent)
+            ]
+            for folder in folders:
+                if (
+                    folder.name in names
+                    and (folder / "best.pth").is_file()
+                    and (folder / "val_predictions.csv").is_file()
+                ):
+                    options[names[folder.name]] = folder / "best.pth"
     for title, paths in (
         ("YOLO11n 增强版", DETDIR.glob("runs/*/weights/best.pt")),
         (
@@ -66,9 +85,31 @@ def model_choices():
 @st.cache_resource(max_entries=3)
 def load_model(path, stamp, device):
     """按文件修改时间和设备缓存检测器，串行访问共享预测器。"""
+    if path.suffix == ".pth":
+        return Classifier(path.parent, device), Lock()
     from ultralytics import YOLO
 
     return YOLO(str(path)), Lock()
+
+
+def classification_card(result):
+    """显示四分类分数，拒识时不提供未经确认的投放建议。"""
+    if result["accepted"]:
+        category = result["category"]
+        badge(category, CATS[category]["tip"], CATS[category]["color"])
+    else:
+        badge(UNKNOWN, "请靠近主体重拍，或人工确认材质和污染状态。", "#996122")
+    st.caption(
+        f"最高分类分数 {result['confidence']:.1%} · 推理用时 {result['ms']:.0f} ms"
+    )
+    with st.expander("查看各类分数", expanded=result["accepted"]):
+        for c, score in sorted(
+            result["probabilities"].items(), key=lambda pair: -pair[1]
+        ):
+            color = CATS[c]["color"]
+            html(
+                f'<div class="note">{c}<span style="float:right">{score:.1%}</span></div><div class="bar"><div style="width:{score * 100}%;background:{color}"></div></div>'
+            )
 
 
 def detection_card(r, image):
@@ -189,12 +230,15 @@ def scanner():
             )
             single = kind == "单物品识别"
             threshold = POLICY["accept"]
-            choices = model_choices()
+            choices = model_choices(single)
             selected = st.selectbox(
                 "模型选择", list(choices), placeholder="暂无可用模型"
             )
             weight = choices.get(selected)
-            if selected and "基础版" in selected:
+            classify = weight is not None and weight.suffix == ".pth"
+            if classify:
+                st.caption("判断上海垃圾类别。需要物品名称和标注框时，请选择 YOLO11n。")
+            elif selected and "基础版" in selected:
                 st.caption("基础版支持五类包装。")
             mode = st.radio(
                 "图像来源",
@@ -248,6 +292,13 @@ def scanner():
             else:
                 try:
                     stamp = weight.stat().st_mtime_ns
+                    if classify:
+                        protocol = ROOT_DATA / "evaluation/protocol.json"
+                        stamp = (
+                            stamp,
+                            (weight.parent / "val_predictions.csv").stat().st_mtime_ns,
+                            protocol.stat().st_mtime_ns if protocol.exists() else None,
+                        )
                     sig = (
                         kind,
                         selected,
@@ -259,11 +310,36 @@ def scanner():
                     if st.session_state.get("sig") != sig:
                         model, guard = load_model(weight, stamp, DEVICE)
                         with guard:
-                            result = detect(model, image, DEVICE, single, threshold)
+                            if classify:
+                                result = model.predict(image)
+                                result["category"] = (
+                                    result["prediction"]
+                                    if result["accepted"]
+                                    else UNKNOWN
+                                )
+                            else:
+                                result = detect(model, image, DEVICE, single, threshold)
                         result.update(mode=kind, model=selected)
                         st.session_state.update(sig=sig, output=result)
                     result = st.session_state.output
-                    detection_card(result, image)
+                    if classify:
+                        classification_card(result)
+                        if mode != "摄像头" and st.button(
+                            "查看模型关注区域 · Grad-CAM"
+                        ):
+                            model, guard = load_model(weight, stamp, DEVICE)
+                            with guard:
+                                heat = model.explain(image)
+                            if heat is None:
+                                st.caption("当前图片没有稳定的正向响应。")
+                            else:
+                                st.image(
+                                    heat,
+                                    width=224,
+                                    caption="模型中心裁剪视图 · 暖色表示对最高分输出贡献较大的区域。",
+                                )
+                    else:
+                        detection_card(result, image)
                     st.download_button(
                         "保存本次结果",
                         json.dumps(result, ensure_ascii=False, indent=2).encode(),
