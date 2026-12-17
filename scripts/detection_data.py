@@ -189,6 +189,8 @@ def baseline(root, parts, work, cfg, binding, skipped):
                 file = cache / (row["sha256"] + ".json")
                 if split != "train" or not file.is_file():
                     continue
+                if settings.get("skip_supplement") and row["source"] == "supplement":
+                    continue
                 rec = read(file)
                 if rec["sha256"] != row["sha256"] or rec["label"] != row["label"]:
                     raise ValueError("自动框身份不符")

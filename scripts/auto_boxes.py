@@ -182,6 +182,8 @@ def annotate(a, teacher=None):
         threshold=a.threshold,
         local=str(a.models) if a.models else None,
     )
+    if getattr(a, "skip_supplement", False):
+        params["skip_supplement"] = True
     meta = folder / "settings.json"
     if meta.exists() and read(meta) != params:
         raise ValueError("配置或基线变化，请指定新的 --work")
@@ -192,6 +194,7 @@ def annotate(a, teacher=None):
         key = row["label"]
         if (
             row["task"] != "classification"
+            or (params.get("skip_supplement") and row["source"] == "supplement")
             or key not in cfg["prompts"]
             or (a.per_label and tried[key] >= a.per_label)
         ):
@@ -230,6 +233,9 @@ if __name__ == "__main__":
     p = parser(__doc__)
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--models", type=Path)
+    p.add_argument(
+        "--skip-supplement", action="store_true", help="不使用来源许可待核实的补充图片"
+    )
     p.add_argument("--threshold", type=float, default=0.4)
     p.add_argument(
         "--per-label", type=int, default=100, help="每个原始细类最多尝试数量，0 为全部"
