@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>EcoSort · 独立场景结果</title>
+<style>
+body{font:16px system-ui;color:#12483b;background:#f4f7f3;margin:2vw}button,select{padding:10px 18px;border:1px solid #176b56;border-radius:12px;font:inherit;background:white;color:inherit}button{background:#116b56;color:white}canvas{width:100%;margin:16px 0;border-radius:16px}p{line-height:1.6}
+</style>
+<select id="filter"><option>全部类别</option></select> <button id="save" disabled>保存高清 PNG</button>
+<p>按原文件夹标签核对上海投放类别。编号对应 predictions.csv。名称和框的位置没有人工真值，不能用本图计算检测 mAP。</p>
+<canvas width="4800" height="2700"></canvas>
+<script>
+const cards=/*CARDS*/;
+const classes=["可回收物","有害垃圾","湿垃圾","干垃圾"];
+const select=document.querySelector("select"),btn=document.querySelector("button"),canvas=document.querySelector("canvas"),g=canvas.getContext("2d");
+const colors={"正确":"#116b56","错误":"#bd3d37","无法判断":"#996122"};
+for(const c of classes)select.add(new Option(c,c));
+function text(t,x,y,size,color="#123f35",width=4400){
+ g.font="bold "+size+"px 'Microsoft YaHei',sans-serif";g.fillStyle=color;g.fillText(t,x,y,width)
+}
+function render(){
+ const all=!select.selectedIndex,groups=all?classes:[select.value];
+ const shown=cards.filter(r=>groups.includes(r.truth));
+ g.fillStyle="#f4f7f3";g.fillRect(0,0,4800,2700);
+ text("EcoSort    /    独立场景 · 投放类别对照",80,120,86);
+ Object.keys(colors).forEach((s,i)=>text(s+"  "+shown.filter(r=>r.status===s).length,2780+i*640,118,64,colors[s]));
+ groups.forEach((name,k)=>{
+  const list=cards.filter(c=>c.truth===name),cols=Math.max(1,Math.ceil(list.length/2));
+  const scale=all?1:2,x=80+2360*(k%2),y=195+1210*Math.floor(k/2),w=2280*scale/cols,h=535*scale;
+  text(name+"  /  "+list.length+" 张",x,y+62*scale,54*scale);
+  list.forEach((r,i)=>{
+   const X=x+i%cols*w,Y=y+90*scale+Math.floor(i/cols)*h,c=colors[r.status];
+   g.fillStyle="white";g.fillRect(X,Y,w-16*scale,h-18*scale);
+   const f=Math.min((w-36*scale)/r.width,350*scale/r.height);
+   const a=X+(w-16*scale-f*r.width)/2,b=Y+12*scale+(350*scale-f*r.height)/2;
+   g.drawImage(r.image,a,b,r.width*f,r.height*f);
+   g.strokeStyle=c;g.lineWidth=5*scale;
+   for(const [l,t,u,v] of r.boxes)g.strokeRect(a+l*f,b+t*f,(u-l)*f,(v-t)*f);
+   const max=w-40*scale;
+   text("#"+r.id+"  "+r.item+(r.confidence==null?"":"  "+Math.round(100*r.confidence)+"%"),X+13*scale,Y+414*scale,34*scale,"#173d33",max);
+   text(r.status==="无法判断"?"无法判断":r.status+" · "+r.prediction,X+13*scale,Y+482*scale,40*scale,c,max)
+  })
+ });
+ text("分区为参考类别，框下为模型结果。正确与错误仅指投放类别。",80,2660,42,"#45695e")
+}
+Promise.all(cards.map(r=>new Promise((ok,fail)=>{r.image=new Image();r.image.onload=ok;r.image.onerror=fail;r.image.src="data:image/jpeg;base64,"+r.photo}))).then(()=>{render();btn.disabled=false;select.onchange=render});
+btn.onclick=()=>canvas.toBlob(blob=>{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="EcoSort_"+select.value+".png";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)});
+</script></html>

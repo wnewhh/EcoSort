@@ -102,3 +102,23 @@ python scripts/evaluate.py external --captures /root/autodl-tmp/EcoSort_Data/sel
 ## 实现参考
 
 [Streamlit](https://github.com/streamlit/streamlit) 用于页面和自定义组件通信，[PyTorch](https://github.com/pytorch/vision) 用于模型结构，[Grad-CAM 论文](https://arxiv.org/abs/1610.02391) 用于热图方法。自行实现相机采样与回传、界面、阈值校准、梯度可视化、锁定与评估。自动标注和 YOLO 数据来源参见 [检测增强版](detection_v2.md)。
+
+## 答辩用 YOLO 单物品对照图
+
+请在训练结束、确定最终检测权重及门槛、核对独立照片来源和参考类别后运行一次。提前在 AutoDL 解压 EcoSort_External_62.zip，CAP 指向包含 scenes.csv、single 和 abnormal 的目录。使用前确认下列第一个命令列出的最佳权重中哪一个对应最终实验，按实际路径填写 WEIGHTS。
+
+```bash
+cd /root/autodl-tmp/EcoSort
+source /root/.virtualenvs/EcoSort/bin/activate
+D=/root/autodl-tmp/EcoSort_Detection_v2
+find "$D/runs" -name best.pt
+CAP=/root/autodl-tmp/EcoSort_External_62
+WEIGHTS="$D/runs/替换为最终实验目录/weights/best.pt"
+python scripts/yolo_gallery.py --captures "$CAP" --weights "$WEIGHTS" --device 0 --out "$D/external_gallery"
+```
+
+脚本沿用 evaluate.py check 对数据来源清单、样本和场景表的校验，仅读取 single 分组进行模型推理。复用网页的单物品 YOLO 判断和上海分类规则。新增检测图与独立照片的来源独立性还需单独核对。异常组由 evaluate.py external 单独统计。输出目录必须是新目录。
+
+下载 external_gallery/gallery.html 到本地，用浏览器离线打开。选择全部类别或某一类，点击「保存高清 PNG」得到 4800 × 2700 的图片。每个编号对应 predictions.csv 和 image_编号.json，具体文件名按三位数字补零。summary.json 记录使用的权重摘要和判定设置。页面内嵌缩略图，请勿上传公共仓库。
+
+颜色表示投放类别与文件夹参考标签是否一致。未检出、单物品模式遇到多主体及规则无法判断均保留，不人为补框。此图不衡量框的位置精度，也不能替代固定测试集的四分类评估或检测验证集的 mAP。

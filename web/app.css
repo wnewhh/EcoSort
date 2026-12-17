@@ -51,3 +51,8 @@ div[data-testid="stVerticalBlockBorderWrapper"]:not([style*="border:"]){backgrou
 [data-testid="stFileUploaderDropzoneInstructions"] small{font-size:0}
 [data-testid="stFileUploaderDropzoneInstructions"] small:after{content:"JPG / PNG / WebP · 最大 12 MB";font-size:12px}
 [data-testid="stFileUploaderDropzoneInstructions"] span:has(svg):after{display:none}
+.howto{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;color:#174f41}
+.howto>div{border:1px solid #d9e7df;border-radius:18px;padding:18px 20px;background:#fff}
+.howto b{font-size:16px;color:#116b56}
+.howto p{font-size:14px;line-height:1.75;margin:9px 0 0;color:#39594f}
+@media(max-width:820px){.howto{grid-template-columns:1fr;gap:9px}.howto>div{padding:14px 16px}}
