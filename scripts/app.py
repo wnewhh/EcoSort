@@ -19,6 +19,7 @@ from item_display import detect, overlay, POLICY, UNKNOWN
 from experiment import RULES
 import open_vocab as ov
 import guarded as gd
+import qwen_review as qr
 
 st.set_page_config(
     page_title="EcoSort · 上海垃圾分类助手", page_icon="🌱", layout="wide"
@@ -166,6 +167,21 @@ def evidence(match):
     st.caption("匹配描述 · " + match["description"] + "。相似度不代表正确概率。")
 
 
+@st.cache_resource
+def qwen_worker():
+    """所有浏览器会话共用一个本机推理进程。"""
+    return qr.Worker()
+
+
+def qwen_evidence(answer):
+    """只展示视觉模型的观察，明确分数来自原分类器或检测器。"""
+    st.text("物品候选 · " + answer["item"])
+    st.text("条件映射 · " + answer["category"] + " ｜ " + answer.get("tag", "未匹配"))
+    st.text("可见依据 · " + answer["evidence"])
+    if answer.get("ms") is not None:
+        st.caption(f"Qwen 推理 {answer['ms']} ms · 未提供校准概率")
+
+
 def review_card(r):
     """最终类别优先展示，拒识时不显示投放建议。"""
     if r["accepted"]:
@@ -191,13 +207,16 @@ def review_card(r):
 
 def classification_card(result):
     """显示四分类分数，拒识时不提供未经确认的投放建议。"""
+    if "qwen" in result:
+        qwen_evidence(result["qwen"])
+        st.caption(f"EfficientNet-B0 原始预测 · {result['prediction']} {result['confidence']:.1%}")
     if result["accepted"]:
         category = result["category"]
         badge(category, CATS[category]["tip"], CATS[category]["color"])
     else:
-        badge(UNKNOWN, "请靠近主体重拍，或人工确认材质和污染状态。", "#996122")
+        badge(UNKNOWN, result.get("reason","") + "请靠近主体重拍，或人工确认材质和污染状态。", "#996122")
     st.caption(
-        f"最高分类分数 {result['confidence']:.1%} · 推理用时 {result['ms']:.0f} ms"
+        f"分类器最高分 {result['confidence']:.1%} · 分类用时 {result['ms']:.0f} ms"
     )
     st.markdown("**各类分数**")
     scores(result)
@@ -212,6 +231,12 @@ def detection_card(r, image):
     for idx, o in enumerate(r["objects"], 1):
         c = o["category"]
         color = CATS[c]["color"] if c in CATS else "#996122"
+        if "qwen" in o:
+            st.image(image.crop(o["crop"]), width=156, caption=f"物品 {idx}")
+            st.caption(f"YOLO 原始候选 · {o['label']} {o['confidence']:.1%}")
+            qwen_evidence(o["qwen"])
+            badge(f"{idx} · {c}", o["tip"], color)
+            continue
         if "semantic" in o:
             st.caption(f"框 {idx} · 检测原始候选 {o['label']} {o['confidence']:.1%}")
             evidence(o["semantic"])
@@ -350,6 +375,11 @@ def scanner():
             if single and all(n in paths for n in gd.NETWORKS):
                 choices = {gd.TITLE: paths[gd.NETWORKS[0]], **choices}
             semantic = os.getenv("ECOSORT_SEMANTIC") == "1"
+            if os.getenv("ECOSORT_QWEN"):
+                if single and "efficientnet_b0" in paths:
+                    choices[qr.SINGLE] = paths["efficientnet_b0"]
+                if not single and "YOLO11n 增强版" in choices:
+                    choices[qr.MULTI] = choices["YOLO11n 增强版"]
             selected = st.selectbox(
                 "模型选择", list(choices), placeholder="暂无可用模型"
             )
@@ -357,7 +387,12 @@ def scanner():
             classify = weight is not None and weight.suffix == ".pth"
             secondary = None
             review = selected == gd.TITLE
-            if review:
+            use_qwen = selected in (qr.SINGLE, qr.MULTI)
+            if use_qwen:
+                st.caption("实验模式 · 本机 Qwen 独立辨认物品，条件不明或意见冲突时拒识。首次加载较慢。")
+                if not single:
+                    st.caption(f"按检测分数逐个复核，最多 {qr.LIMIT} 个框。漏检物品无法复核。")
+            elif review:
                 st.caption("三模型投票与 CLIP 图文复核。无法确认时返回第五种结果「无法判断」。" if semantic else "三模型都通过各自门槛且判断一致才给出类别。语义复核未开启。")
             elif selected in ov.MODELS:
                 secondary = st.selectbox("裁剪图分类模型", list(classifiers))
@@ -366,7 +401,7 @@ def scanner():
                 st.caption("直接判断上海垃圾类别。选择开放词汇检测器可查看每个物品的裁剪图。")
             elif selected and "基础版" in selected:
                 st.warning("基础版只支持五类包装，其他物品可能被误认。优先使用增强版。")
-            if selected and not classify:
+            if selected and not classify and not use_qwen:
                 st.caption("已启用逐框图文复核，冲突时暂停投放建议。" if semantic else "未开启逐框复核。使用 bash scripts/open.sh review 启动可启用。")
             mode = st.radio(
                 "图像来源",
@@ -439,7 +474,7 @@ def scanner():
                                      (aux.parent / "val_predictions.csv").stat().st_mtime_ns,
                                      protocol.stat().st_mtime_ns if protocol.exists() else None, "crop")
                         stamp = (stamp, ov.cache(selected).name, ov.cache(selected).stat().st_mtime_ns)
-                    revision = (gd.PROMPTS.stat().st_mtime_ns, gd.WEIGHT.stat().st_mtime_ns) if semantic and (review or not classify) else None
+                    revision = (gd.PROMPTS.stat().st_mtime_ns, gd.WEIGHT.stat().st_mtime_ns) if semantic and not use_qwen and (review or not classify) else None
                     sig = (
                         revision,
                         secondary, aux_stamp, str(aux) if secondary else None,
@@ -479,8 +514,14 @@ def scanner():
                                     result["classifier"] = secondary
                                 else:
                                     result = detect(model, image, DEVICE, single, threshold)
+                            if use_qwen:
+                                worker = qwen_worker()
+                                if classify:
+                                    qr.apply_single(result, worker.predict(image))
+                                else:
+                                    qr.apply_boxes(result, image, worker)
                             if not classify:
-                                if semantic and result["objects"]:
+                                if semantic and not use_qwen and result["objects"]:
                                     with semantic_lock:
                                         gd.verify_boxes(result, image, verifier)
                                 gd.finalize_objects(result)
@@ -522,6 +563,8 @@ def scanner():
                 except Exception as exc:
                     st.error("识别未完成，请尝试切换模型或重新上传。")
                     st.caption(type(exc).__name__)
+                    if use_qwen:
+                        st.info("请查看终端并运行 bash scripts/qwen.sh check 检查显存和模型文件，或切回原模型。")
             st.markdown(f"[投放依据 · {GUIDE['basis']}]({RULES['source']})")
     if ack and ack != st.session_state.get("ack"):
         st.session_state.ack = ack
@@ -533,7 +576,7 @@ def scanner():
 <div class="howto">
   <div><b>1　选择识别方式</b>
   <p>只看一件物品，优先选择「单物品识别」里的「多模型复核」。同一画面有多件物品，选「多物品检测」。</p>
-  <p>想看每件物品的裁剪图，选择 YOLO-World 或 YOLOE，再选裁剪图分类模型。YOLO11n 按编号展示物品，启用图文复核时会逐框检查。</p></div>
+  <p>想看每件物品的裁剪图，选择 YOLO-World 或 YOLOE，再选裁剪图分类模型。YOLO11n 按编号展示物品，启用图文复核时会逐框检查。部署 Qwen 后可在模型选择中切换到对应扩展，建议先上传照片。</p></div>
   <div><b>2　提供清晰画面</b>
   <p>上传图片或直接拍照。让主体占据画面中央，多件物品尽量分开摆放。</p>
   <p>连续识别时，选「摄像头」，点击「开启摄像头」并允许访问。可选每 5 秒、每 10 秒或手动拍摄。</p></div>
