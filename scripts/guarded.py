@@ -3,7 +3,7 @@ import time
 from collections import Counter
 from common import ROOT, read, digest
 from item_display import UNKNOWN
-from open_vocab import HOME, HASH
+from open_vocab import HOME, HASH, crop_box
 
 WEIGHT = HOME / "ViT-B-32.pt"
 PROMPTS = ROOT / "configs/semantic.yaml"
@@ -43,6 +43,7 @@ class Semantic:
         self.model, self.preprocess = clip.load(str(WEIGHT), device=device)
         self.model.eval()
         pairs = [(c, t) for c, prompts in read(PROMPTS).items() for t in prompts]
+        self.texts = [t for _, t in pairs]
         self.labels = [c for c, _ in pairs]
         with torch.no_grad():
             text = clip.tokenize([t for _, t in pairs]).to(device)
@@ -58,15 +59,45 @@ class Semantic:
                 values[c] = max(s, values.get(c, -1.0))
             first, second = sorted(values, key=values.get, reverse=True)[:2]
             result.append(dict(category=first, similarity=values[first],
-                               gap=values[first]-values[second]))
+                               gap=values[first]-values[second], runner_up=second,
+                               description=self.texts[row.index(max(row))]))
         return result
 
     def predict(self, image):
         """对一张图编码，不使用文件名或标注。"""
+        return self.batch([image])[0]
+
+    def batch(self, images):
+        """批量编码裁剪图，复用已计算的文本特征。"""
         import torch
         with torch.no_grad():
-            x = self.preprocess(image).unsqueeze(0).to(self.device)
-            return self.match(torch.nn.functional.normalize(self.model.encode_image(x).float(),dim=-1))[0]
+            x = torch.stack([self.preprocess(im) for im in images]).to(self.device)
+            return self.match(torch.nn.functional.normalize(
+                self.model.encode_image(x).float(), dim=-1))
+
+
+def verify_boxes(result, image, verifier):
+    """复核框内物品。只拦截冲突，不允许图文匹配绕过原有拒识。"""
+    objects = result["objects"]
+    for start in range(0, len(objects), 12):
+        group = objects[start:start+12]
+        crops = [image.crop(crop_box(o["xyxy"], image.size)) for o in group]
+        for obj, match in zip(group, verifier.batch(crops)):
+            obj["semantic"] = match
+            desc = match["description"]
+            bucket = any(word in desc for word in ("bucket", "pail", "paint can"))
+            if bucket:
+                tip = "外观像桶状容器，请核实原装物和残留。疑似油漆桶请勿按饮料瓶回收。"
+            elif match["category"] == UNKNOWN:
+                tip = "框内可能有非垃圾物品或成分不明，需人工确认。"
+            elif obj["category"] != UNKNOWN and match["category"] != obj["category"]:
+                tip = "检测与框内图文复核类别不一致，请单独拍摄确认。"
+            elif obj["label"] in ("PET_Bottle", "Plastic_bottle", "plastic bottle") and "bottle" not in desc:
+                tip = "框内外观不支持瓶类判断，请核实物品类型。"
+            else:
+                continue
+            obj.update(review=True, identified=False, category=UNKNOWN,
+                       item="疑似桶状容器" if bucket else UNKNOWN, tip=tip)
 
 
 def predict(models, image, semantic=None):

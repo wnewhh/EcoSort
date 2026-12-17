@@ -142,7 +142,28 @@ def load_model(path, stamp, device):
 def review_models(paths, versions, device, semantic):
     """单独缓存正式分类器，不沿用网页放宽阈值。"""
     models = [Classifier(p.parent, device) for p in paths]
-    return models, gd.Semantic(device) if semantic else None, Lock()
+    return models, Lock()
+
+
+@st.cache_resource(max_entries=1)
+def semantic_model(device, version):
+    """单图与逐框复核共用一份权重，提示词或权重变化时更新。"""
+    return gd.Semantic(device), Lock()
+
+
+def scores(result):
+    """直接展示四类分数，包括未通过门槛的结果。"""
+    for c, score in sorted(result["probabilities"].items(), key=lambda pair: -pair[1]):
+        color = CATS[c]["color"]
+        html(f'<div class="note">{c}<span style="float:right">{score:.1%}</span></div>'
+             f'<div class="bar"><div style="width:{score * 100}%;background:{color}"></div></div>')
+
+
+def evidence(match):
+    """单独展示文本匹配证据，防止把余弦相似度当成概率。"""
+    st.caption(f"CLIP 图文候选 · {match['category']} ｜ 相似度 {match['similarity']:.3f} "
+               f"｜ 领先第二名（{match['runner_up']}）{match['gap']:.3f}")
+    st.caption("匹配描述 · " + match["description"] + "。相似度不代表正确概率。")
 
 
 def review_card(r):
@@ -154,12 +175,18 @@ def review_card(r):
         badge(UNKNOWN, r["reason"] + " 请单独拍摄主体，或人工核实。", "#996122")
     st.caption("请先确认物品已废弃。电池、灯管、药品或成分不清的容器请核实类型和残留，勿仅凭外观投放。")
     st.caption(f"分类投票 {r['support']}/3 · 推理用时 {r['ms']:.0f} ms")
-    with st.expander("查看模型分数和复核依据"):
-        for v in r["votes"]:
-            note = "通过" if v["accepted"] else "低分"
-            st.write(f"{v['model']} · {v['prediction']} {v['confidence']:.1%} · {note}")
-        if r["semantic"]:
-            st.caption("图文比对候选 · " + r["semantic"]["category"] + "。仅用于交叉核对。")
+    st.markdown("**模型分数和复核依据**")
+    for v in r["votes"]:
+        limit = v["threshold"]
+        note = "通过" if v["accepted"] else "未通过"
+        gate = f"{limit:.1%}" if limit is not None else "未校准"
+        st.write(f"{v['model']} · {v['prediction']} {v['confidence']:.1%} · {note}（门槛 {gate}）")
+        scores(v)
+    if r["semantic"]:
+        evidence(r["semantic"])
+        st.caption("至少两票同类，其中至少一票通过验证门槛，且图文候选与多数票一致时给出建议。")
+    else:
+        st.caption("未启用图文复核，三票均通过门槛且一致时才确认。")
 
 
 def classification_card(result):
@@ -172,14 +199,8 @@ def classification_card(result):
     st.caption(
         f"最高分类分数 {result['confidence']:.1%} · 推理用时 {result['ms']:.0f} ms"
     )
-    with st.expander("查看各类分数", expanded=result["accepted"]):
-        for c, score in sorted(
-            result["probabilities"].items(), key=lambda pair: -pair[1]
-        ):
-            color = CATS[c]["color"]
-            html(
-                f'<div class="note">{c}<span style="float:right">{score:.1%}</span></div><div class="bar"><div style="width:{score * 100}%;background:{color}"></div></div>'
-            )
+    st.markdown("**各类分数**")
+    scores(result)
 
 
 def detection_card(r, image):
@@ -191,13 +212,20 @@ def detection_card(r, image):
     for idx, o in enumerate(r["objects"], 1):
         c = o["category"]
         color = CATS[c]["color"] if c in CATS else "#996122"
+        if "semantic" in o:
+            st.caption(f"框 {idx} · 检测原始候选 {o['label']} {o['confidence']:.1%}")
+            evidence(o["semantic"])
+            if o.get("review") and not o["identified"] and "classification" not in o:
+                badge(f"{idx} · {o['item']}", f"投放类别 · {UNKNOWN}。{o['tip']}", "#996122")
+                continue
         if "classification" in o:
             pred = o["classification"]
             st.image(image.crop(o["crop"]), width=156, caption=f"物品 {idx} · 裁剪区域")
             status = "通过分类门槛" if pred["accepted"] else "低置信，未确认"
             st.caption(f"四分类候选 · {pred['prediction']} {pred['confidence']:.1%} · {status}")
-            title = o["item"] if o["identified"] else "物品名称未确认"
-            st.write(f"{idx} · {title} ｜ 检测分数 {o['confidence']:.1%}")
+            scores(pred)
+            title = o["item"] if o["item"] != UNKNOWN else "物品名称未确认"
+            st.write(f"{idx} · {title}" if "semantic" in o else f"{idx} · {title} ｜ 检测分数 {o['confidence']:.1%}")
             if not pred["accepted"]:
                 badge(UNKNOWN, "分类分数偏低，请换角度重拍。", "#996122")
             elif o["review"]:
@@ -210,7 +238,7 @@ def detection_card(r, image):
             f"投放候选 · {c}。{o['tip']}",
             color,
         )
-    st.caption("框上显示检测分数。物品名、四分类候选和投放条件请分别核实。")
+    st.caption("框上编号对应下方结果。物品名、四分类候选和投放条件请分别核实。")
 
 
 def examples():
@@ -337,7 +365,9 @@ def scanner():
             elif classify:
                 st.caption("直接判断上海垃圾类别。选择开放词汇检测器可查看每个物品的裁剪图。")
             elif selected and "基础版" in selected:
-                st.caption("基础版支持五类包装。")
+                st.warning("基础版只支持五类包装，其他物品可能被误认。优先使用增强版。")
+            if selected and not classify:
+                st.caption("已启用逐框图文复核，冲突时暂停投放建议。" if semantic else "未开启逐框复核。使用 bash scripts/open.sh review 启动可启用。")
             mode = st.radio(
                 "图像来源",
                 ["图片上传", "摄像头", "拍照"],
@@ -352,22 +382,19 @@ def scanner():
                 )
                 if f:
                     raw = f.getvalue()
-            elif mode == "摄像头":
+            else:
                 frame = camera(
-                    ack=st.session_state.get("ack"), key="stream", default=None
+                    ack=st.session_state.get("ack"), photo=mode == "拍照",
+                    key="stream" if mode == "摄像头" else "photo", default=None
                 )
                 if frame:
                     ack = frame["id"]
                     raw = base64.b64decode(frame["jpeg"])
-            else:
-                f = st.camera_input("拍摄一张照片")
-                if f:
-                    raw = f.getvalue()
             image = None
             if raw is not None:
                 try:
                     image = decode(raw)
-                    st.image(image, caption="原始画面", use_container_width=True)
+                    st.image(image, caption=f"原始画面 · {image.width} × {image.height}", use_container_width=True)
                 except (ValueError, OSError, Image.DecompressionBombError, SyntaxError):
                     st.error(
                         "图片无法读取。请换用清晰、完整的静态图片，短边至少 32 像素，最多 2400 万像素。"
@@ -412,7 +439,9 @@ def scanner():
                                      (aux.parent / "val_predictions.csv").stat().st_mtime_ns,
                                      protocol.stat().st_mtime_ns if protocol.exists() else None, "crop")
                         stamp = (stamp, ov.cache(selected).name, ov.cache(selected).stat().st_mtime_ns)
+                    revision = (gd.PROMPTS.stat().st_mtime_ns, gd.WEIGHT.stat().st_mtime_ns) if semantic and (review or not classify) else None
                     sig = (
+                        revision,
                         secondary, aux_stamp, str(aux) if secondary else None,
                         kind,
                         selected,
@@ -425,12 +454,17 @@ def scanner():
                         message = "图片已读取，正在加载模型并识别。首次使用需要稍等片刻。" if mode == "图片上传" else "正在识别画面…"
                         with st.spinner(message):
                             if review:
-                                committee, verifier, guard = review_models(members, stamp, DEVICE, semantic)
+                                committee, guard = review_models(members, stamp, DEVICE, semantic)
                             else:
                                 model, guard = load_model(weight, stamp, DEVICE)
+                            if revision:
+                                verifier, semantic_lock = semantic_model(DEVICE, revision)
                             with guard:
-                                if review:
-                                    result = gd.predict(committee, image, verifier)
+                                if review and semantic:
+                                    with semantic_lock:
+                                        result = gd.predict(committee, image, verifier)
+                                elif review:
+                                    result = gd.predict(committee, image)
                                 elif classify:
                                     result = model.predict(image)
                                     result["category"] = (
@@ -446,6 +480,9 @@ def scanner():
                                 else:
                                     result = detect(model, image, DEVICE, single, threshold)
                             if not classify:
+                                if semantic and result["objects"]:
+                                    with semantic_lock:
+                                        gd.verify_boxes(result, image, verifier)
                                 gd.finalize_objects(result)
                             result.update(mode=kind, model=selected)
                             st.session_state.update(sig=sig, output=result)
@@ -496,7 +533,7 @@ def scanner():
 <div class="howto">
   <div><b>1　选择识别方式</b>
   <p>只看一件物品，优先选择「单物品识别」里的「多模型复核」。同一画面有多件物品，选「多物品检测」。</p>
-  <p>想看每件物品的裁剪图，选择 YOLO-World 或 YOLOE，再选裁剪图分类模型。YOLO11n 保留原来的检测与规则映射功能。</p></div>
+  <p>想看每件物品的裁剪图，选择 YOLO-World 或 YOLOE，再选裁剪图分类模型。YOLO11n 按编号展示物品，启用图文复核时会逐框检查。</p></div>
   <div><b>2　提供清晰画面</b>
   <p>上传图片或直接拍照。让主体占据画面中央，多件物品尽量分开摆放。</p>
   <p>连续识别时，选「摄像头」，点击「开启摄像头」并允许访问。可选每 5 秒、每 10 秒或手动拍摄。</p></div>

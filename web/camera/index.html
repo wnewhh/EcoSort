@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <style>
-*{box-sizing:border-box}body{margin:0;font:14px system-ui;color:#285349}video{width:100%;max-height:330px;display:block;border-radius:16px;background:#102f28;min-height:180px;object-fit:contain}button,select{font:inherit;border:0;border-radius:10px;padding:10px;color:#164b40;background:#edf3ed}button{cursor:pointer}button:disabled{opacity:.5}#start{background:#08765c;color:white}section{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}p{margin:0;line-height:1.55}</style>
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;color:#285349}video{width:100%;max-height:520px;display:block;border-radius:16px;background:#102f28;min-height:180px;object-fit:contain}button,select{font:inherit;border:0;border-radius:10px;padding:10px;color:#164b40;background:#edf3ed}button{cursor:pointer}button:disabled{opacity:.5}#start{background:#08765c;color:white}section{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}p{margin:0;line-height:1.55}</style>
 <video muted playsinline autoplay></video>
 <section><button id="start">开启摄像头</button><select id="rate" aria-label="采样间隔"><option value="5">每 5 秒</option><option value="10">每 10 秒</option><option value="0">手动拍摄</option></select><button id="snap" disabled>立即识别</button><button id="stop" disabled>停止</button></section>
 <p id="info">只发送采样帧到当前识别服务器，离开页面会停止摄像头。</p>
@@ -14,13 +14,19 @@ function schedule(){
  clearTimeout(timer);
  if(stream&&!busy&&+$('rate').value)timer=setTimeout(capture,1000*(+$('rate').value))
 }
+// 按摄像头的实际输出采样，预览尺寸不参与编码。
+function resolution(){
+ const w=video.videoWidth,h=video.videoHeight,k=Math.min(1,1920/Math.max(w,h));
+ return [Math.round(w*k),Math.round(h*k)]
+}
+function quality(){return '采样 '+resolution().join(' × ')}
 function capture(){
  if(!stream||busy||document.hidden||!video.videoWidth)return;
- const c=document.createElement('canvas'),scale=Math.min(1,960/Math.max(video.videoWidth,video.videoHeight));
- c.width=video.videoWidth*scale;c.height=video.videoHeight*scale;
+ const c=document.createElement('canvas');
+ [c.width,c.height]=resolution();
  c.getContext('2d').drawImage(video,0,0,c.width,c.height);
  busy=true;$('snap').disabled=true;last=Date.now();msg('正在识别本帧…');
- send('setComponentValue',{dataType:'json',value:{id:last,jpeg:c.toDataURL('image/jpeg',.86).split(',')[1]}});
+ send('setComponentValue',{dataType:'json',value:{id:last,jpeg:c.toDataURL('image/jpeg',.95).split(',')[1]}});
 }
 function halt(){
  ++serial;clearTimeout(timer);if(stream)stream.getTracks().forEach(t=>t.stop());
@@ -31,16 +37,27 @@ $('start').onclick=async()=>{
  if(!window.isSecureContext||!navigator.mediaDevices){msg('需要 HTTPS 或 localhost。可改用图片上传。');return}
  let id=++serial;$('start').disabled=true;
  try{
- const camera=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:960}}});
+ const camera=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
  if(id!==serial||document.hidden){camera.getTracks().forEach(t=>t.stop());return}
- stream=camera;video.srcObject=camera;await video.play();$('stop').disabled=$('snap').disabled=false;
- msg('摄像头已开启。');if(+$('rate').value)capture();
+ stream=camera;video.srcObject=camera;await video.play();
+ // 设备支持时开启连续对焦。固定焦距的摄像头沿用默认模式。
+ const track=camera.getVideoTracks()[0];
+ try{
+   if(track.getCapabilities?.().focusMode?.includes('continuous'))
+     await track.applyConstraints({advanced:[{focusMode:'continuous'}]});
+ }catch(_){}
+ if(id!==serial)return;
+ $('stop').disabled=$('snap').disabled=false;
+ msg(quality()+' · 请等待对焦后拍摄');if(+$('rate').value)timer=setTimeout(capture,1200);
  }catch(e){halt();msg('无法打开摄像头，请检查浏览器权限、设备占用和 HTTPS 连接。')}
 };
 $('stop').onclick=halt;$('snap').onclick=capture;$('rate').onchange=schedule;
 window.addEventListener('message',e=>{
  if(e.source!==parent||e.data.type!=='streamlit:render')return;
- if(busy&&e.data.args.ack===last){busy=false;$('snap').disabled=false;msg('上一帧已处理 · '+new Date().toLocaleTimeString());schedule()}size()
+ if(e.data.args.photo){
+   $('rate').value='0';$('rate').hidden=true;$('snap').textContent='拍照识别';
+ }
+ if(busy&&e.data.args.ack===last){busy=false;$('snap').disabled=false;msg(quality()+' · 已处理 '+new Date().toLocaleTimeString());schedule()}size()
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)halt()});
 window.addEventListener('pagehide',halt);

@@ -83,7 +83,7 @@ def decide(rows, single, threshold):
 
 def detect(model, image, device, single, threshold):
     """只调用 YOLO，保留原始类别和分数用于排查误识别。"""
-    result = model.predict(image, device=device, conf=POLICY["show"], verbose=False)[0]
+    result = model.predict(image, device=device, conf=POLICY["show"], max_det=30, verbose=False)[0]
     rows = [
         dict(
             label=result.names[int(b.cls.item())],
@@ -108,14 +108,18 @@ def overlay(image, objects):
     svg = [
         f'<svg width="100%" viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg"><image width="{width}" height="{height}" href="data:image/jpeg;base64,{encoded}"/>'
     ]
+    occupied = []
     for i, o in enumerate(objects, 1):
         x, y, r, b = [v * scale for v in o["xyxy"]]
         color = CATS.get(o["category"], {}).get("color", "#996122")
-        label = escape(f"{i}  {o['item']} · {o['category']}  {o['confidence']:.0%}")
-        size = min(23, 730 / max(1, len(label)))
-        length = min(800, int(size * len(label)) + 12)
-        left = max(0, min(x, 800 - length))
-        top = max(0, min(height - 36, y - 36 if y >= 36 else y))
+        # 多物品场景只在框上标号，详细候选和分数由下方卡片呈现。
+        label = str(i)
+        size, length = 24, 48
+        slots = [(max(0, min(800-length, px)), max(0, min(height-36, py)))
+                 for py in (y-36, y, b-36, b) for px in (x, r-length)]
+        left, top = min(slots, key=lambda pos: sum(
+            abs(pos[0]-u)<length and abs(pos[1]-v)<36 for u, v in occupied))
+        occupied.append((left, top))
         svg.append(
             f'<rect x="{x}" y="{y}" width="{r - x}" height="{b - y}" stroke="{color}" stroke-width="4" fill="none"/><rect x="{left}" y="{top}" rx="6" width="{length}" height="36" fill="{color}"/><text x="{left + 7}" y="{top + 26}" font-size="{size}" fill="white" font-weight="600">{label}</text>'
         )
