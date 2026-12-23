@@ -1,68 +1,61 @@
 # EcoSort 智能垃圾分类系统
 
-《神经网络与深度学习》课程项目。根据[上海市生活垃圾分类投放指引（2024 版）](https://lhsr.sh.gov.cn/srgl/20240806/40b9feaa-53db-472f-8a6b-2c3cf0465def.html)，识别可回收物、有害垃圾、湿垃圾和干垃圾。证据不足时提示“无法判断”。物品类别与是否符合投放条件分开显示。
+按[上海市生活垃圾分类投放指引（2024 版）](https://lhsr.sh.gov.cn/srgl/20240806/40b9feaa-53db-472f-8a6b-2c3cf0465def.html)输出四类建议。单物品用 EfficientNet-B0，多物品用 YOLO11n。证据不足时提示人工确认。以下命令都在项目根目录执行。
 
-## 运行网页
+## 直接运行
 
-已有 AutoDL 环境和训练权重时，在 JupyterLab 终端运行以下命令。
+Ubuntu、Python 3.8.10、PyTorch 2.0.0、torchvision 0.15.1。使用独立环境，已有匹配的 CUDA 版 PyTorch 可保留。课程提交包自带三份分类权重和增强版 YOLO 权重。GitHub 仅存代码和配置，默认从 AutoDL 数据盘加载已有模型。
 
 ```bash
-cd /root/autodl-tmp/EcoSort
-source /root/.virtualenvs/EcoSort/bin/activate
-git pull --ff-only origin main
-bash scripts/deepseek.sh
+python -m pip install -r requirements-train.txt -r requirements-web.txt
+bash launch.sh
 ```
 
-在终端隐藏输入官方 API Key。保持终端运行，通过 SSH 转发 8501 端口后在电脑访问 http://localhost:8501 。不要把密钥写入代码、截图或报告。停止服务按 Ctrl+C。只用本地模型可运行 `bash scripts/open.sh start`，启用本地 CLIP 复核用 `bash scripts/open.sh review`。
+浏览器访问 http://127.0.0.1:8501 。AutoDL 用户先在本机执行 `ssh -L 8501:127.0.0.1:8501 -N -p 端口 root@主机`。上传 JPG、PNG、WebP（≤12 MB）或开启摄像头。可用空桌面、模糊图片和无效文件检查异常提示。
 
-| 任务 | 选择 | 如何读结果 |
-|---|---|---|
-| 单物品 | DeepSeek + EfficientNet-B0 | 本地模型给四类分数，云端辨认物品并说明依据。高分明显领先时先显示类别，投放条件另行核实。 |
-| 多物品 | YOLO11n 增强版 + DeepSeek | 按编号看检测框和局部图。每次最多复核六个目标。 |
-| 连续采样 | 本地分类或检测模型 | 允许摄像头权限，每 5 秒、10 秒或手动识别一帧。 |
+选用 CLIP 或 DeepSeek 时先执行 `ECOSORT_PYTHON="$(command -v python)" bash scripts/open.sh install`（AutoDL）。运行 `bash launch.sh review` 或 `bash launch.sh cloud`。云端在终端隐藏输入密钥，点击后才发送图片，按 Token 计费。无 GPU 时用 `ECOSORT_DEVICE=cpu bash launch.sh cloud`。
 
-云端仅在点击按钮后发送图片，按 Token 计费。上传 JPG、PNG 或 WebP，文件不超过 12 MB。避开人脸和敏感信息。[调用、计费与拒识规则](DEEPSEEK.md)
-
-## 复现实验
-
-原环境为 Ubuntu、Python 3.8.10、PyTorch 2.0.0、RTX 4090。先准备与驱动匹配的 PyTorch 和 torchvision。首次安装在仓库根目录执行以下命令。
+## 统一测试
 
 ```bash
-python -m pip install -r requirements.txt
-bash scripts/web.sh install
-bash scripts/open.sh install
-python -m unittest discover -s tests -v
+python tests/run.py unit       # 自动化测试，无须数据和权重
+python tests/run.py records    # 提交包离线复算，不运行模型
+python tests/run.py --help     # 查看全部入口
 ```
 
-训练数据和模型权重不在 GitHub。已有实验结果的用户请跳过重新训练。缺失权重或验证预测文件时，相应模型不会出现在网页菜单。
+提交包的 `records/splits` 包含四分类三份清单。train、val 由训练记录的有序哈希与清洗清单匹配，test 来自原封存清单。`records/fixed` 保存原测试清单、逐图预测及指标。`artifacts/cls` 与 `artifacts/det` 保存运行所需权重。原始训练图片与密钥不随包分发。
 
-| 路径（相对 /root/autodl-tmp） | 用途 |
-|---|---|
-| EcoSort_Data/manual | 原始归档与有害垃圾补充包 |
-| EcoSort_Data_v2/metadata、splits | 映射、清洗记录、分组与固定清单 |
-| EcoSort_Data_v2/runs/formal/four_*/ | comparison.csv、各模型 best.pth 和 val_predictions.csv |
-| EcoSort_Detection_v2/manual | edith.zip 和 waste.zip |
-| EcoSort_Detection_v2/runs/*/weights/best.pt | 增强版检测模型 |
+固定测试共 4,031 张，EfficientNet-B0 准确率 98.31%，Macro-F1 96.05%。独立常规图答对 23/42，异常图拒识 10/20。YOLO 增强版验证 mAP50 为 85.5%。上述成绩不包含云端复核。
 
-按[数据来源与许可](docs/sources.md)、[数据准备](docs/JupyterLab.md)和[四分类实验](docs/v2.md)准备原始归档，再按阶段运行。prepare 只适用于新目录。先检查分组和清单，再封存。封存后的测试集不参与选模和阈值调整。
+## 从原始数据复现（AutoDL）
+
+已完成训练或封存的目录请直接使用，重做实验须另建空目录。原始归档放在 `EcoSort_Data/manual`，另需有害垃圾包 EcoSort_Hazard_Review.zip。检测扩展的 edith.zip、waste.zip 放在 `EcoSort_Detection_v2/manual`。各来源版本和许可见 [数据来源](docs/sources.md)。
 
 ```bash
-bash scripts/v2.sh prepare
+export ECOSORT_PYTHON="$(command -v python)"
+D=/root/autodl-tmp/EcoSort_Data
+V=${D}_v2
+python scripts/download.py kaggle --archive "$D/manual/garbage-classification.zip"
+python scripts/download.py realwaste --archive "$D/manual/realwaste.zip"
+python scripts/download.py roboflow --archive "$D/manual/roboflow.zip"
+bash scripts/v2.sh prepare --archive "$D/manual/EcoSort_Hazard_Review.zip"
 bash scripts/v2.sh auto
 bash scripts/v2.sh freeze-auto
-python scripts/train_cls.py --root /root/autodl-tmp/EcoSort_Data_v2 --task four --batch 16 --workers 2 --epochs 35 --device 0
+python scripts/train_cls.py --root "$V" --task four --epochs 35 --batch 16 --workers 2 --device 0
+python scripts/train_det.py --root "$V" --batch 4 --workers 2 --device 0
 TACO=0 bash scripts/boost.sh full
-python scripts/evaluate.py --help
 ```
 
-[检测扩充与自动标注](docs/boost.md) · [测试与独立场景评估](docs/demo.md) · [项目总结、指标及限制](ECOSORT_SUMMARY.md)
+补充数据需自行取得使用权限。正式复现实验还需相同原图、历史试跑排除记录和划分配置。训练从 ImageNet 和 yolo11n.pt 预训练权重开始，随机种子 42。实际训练参数以 `records/experiment.json` 与两版检测的 args.yaml 为准。
 
-## 实验结论
+```bash
+# 仅对新的正式实验执行一次。按验证集锁定模型和门槛后才可评估测试集。
+python tests/run.py lock --root "$V"
+python tests/run.py fixed --root "$V" --device cpu
+python tests/run.py check --root "$V" --captures "$D/self_collected"
+python tests/run.py external --root "$V" --captures "$D/self_collected" --device cpu
+```
 
-在相同的 4,032 张验证图上，EfficientNet-B0 的 Accuracy 为 98.09%，Macro-F1 为 95.47%，据此选作主分类器。42 张独立图的拒识前准确率为 54.76%。4,031 张同源评估图的清单由训练记录重建，仍须核对原始测试清单。三组结果分别报告。
+独立图片按 single/{recyclable,hazardous,wet,dry} 和 abnormal/{non_waste,no_subject,ambiguous} 组织，填写 scenes.csv。检测图册、亮度配对和复核参数分别用 `python tests/run.py gallery --help`、`brightness --help` 和 `guarded --help` 查看。勿用测试结果调参。
 
-增强版 YOLO11n 在 2,065 张验证图上的 mAP50 为 85.5%，mAP50–95 为 65.5%。两版检测器类别与验证集不同。DeepSeek 负责补充物品信息和语义复核，尚无证据证明它提高了独立场景准确率。
-
-## 实现与引用
-
-分类使用 [TorchVision](https://github.com/pytorch/vision) 的 ImageNet 权重，检测使用 [Ultralytics](https://github.com/ultralytics/ultralytics)，自动标注使用 [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO) 和 [SAM](https://github.com/facebookresearch/segment-anything)，本地复核使用 [CLIP](https://github.com/openai/CLIP)。项目实现了跨来源清洗、关联分组、分层划分、对照训练、拒识校准、物品裁剪、云端复核和 Streamlit 界面。数据及模型遵循各自许可。
+分类基于 [TorchVision](https://github.com/pytorch/vision)，检测基于 [Ultralytics](https://github.com/ultralytics/ultralytics)，训练框辅助标注使用 Grounding DINO 与 SAM。项目实现了清洗分组、上海规则、训练对比、拒识、复核和网页交互。

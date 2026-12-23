@@ -30,3 +30,9 @@ reports/
 secrets*
 
 .idea/
+
+# 课程提交包仅在本地装配，避免提交预测、图片和权重。
+/artifacts/
+/records/
+/presentation/
+*.mp4

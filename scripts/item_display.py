@@ -120,7 +120,9 @@ def overlay(image, objects):
         left, top = min(slots, key=lambda pos: sum(
             abs(pos[0]-u)<length and abs(pos[1]-v)<36 for u, v in occupied))
         occupied.append((left, top))
+        # 框上保持短编号，悬停及无障碍读屏同时提供物品和类别。
+        description = escape(f"{i} · {o['item']} · {o['category']}")
         svg.append(
-            f'<rect x="{x}" y="{y}" width="{r - x}" height="{b - y}" stroke="{color}" stroke-width="4" fill="none"/><rect x="{left}" y="{top}" rx="6" width="{length}" height="36" fill="{color}"/><text x="{left + 7}" y="{top + 26}" font-size="{size}" fill="white" font-weight="600">{label}</text>'
+            f'<g><title>{description}</title><rect x="{x}" y="{y}" width="{r - x}" height="{b - y}" stroke="{color}" stroke-width="4" fill="none"/><rect x="{left}" y="{top}" rx="6" width="{length}" height="36" fill="{color}"/><text x="{left + 7}" y="{top + 26}" font-size="{size}" fill="white" font-weight="600">{label}</text></g>'
         )
     return "".join(svg) + "</svg>"

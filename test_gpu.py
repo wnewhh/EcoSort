@@ -1,9 +1,7 @@
-import torch
+"""兼容原 GPU 检查命令，导入时不访问设备。"""
+if __name__ == "__main__":
+    from pathlib import Path
+    import subprocess
+    import sys
 
-print("PyTorch:", torch.__version__)
-print("CUDA available:", torch.cuda.is_available())
-
-if torch.cuda.is_available():
-    print("GPU:", torch.cuda.get_device_name(0))
-else:
-    print("当前没有检测到 GPU")
+    sys.exit(subprocess.call([sys.executable, str(Path(__file__).parent / "tests/run.py"), "gpu"]))
