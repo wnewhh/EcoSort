@@ -1,0 +1,4 @@
+/artifacts/**/*.pt binary
+/artifacts/**/*.pth binary
+/artifacts/**/*.part* binary
+/artifacts/**/*.csv text eol=lf

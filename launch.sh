@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# 优先加载随附权重。GitHub 克隆版沿用 AutoDL 数据盘路径。
+# 默认加载仓库权重，显式指定的外部实验目录优先。
 set -euo pipefail
 cd "$(dirname "$0")"
 export ECOSORT_PYTHON="${ECOSORT_PYTHON:-$(command -v python)}"
 if [[ -d artifacts/cls/runs ]]; then
+  if [[ -f artifacts/models.json && ( -z "${ECOSORT_DATA:-}" || -z "${ECOSORT_DET:-}" ) ]]; then
+    "$ECOSORT_PYTHON" scripts/restore_models.py
+  fi
   export ECOSORT_DATA="${ECOSORT_DATA:-$PWD/artifacts/cls}"
   export ECOSORT_DET="${ECOSORT_DET:-$PWD/artifacts/det}"
 fi

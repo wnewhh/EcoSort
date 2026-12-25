@@ -4,11 +4,11 @@ EcoSort 支持图片上传、摄像头采样和手动拍照。单物品模式预
 
 | 我想做什么 | 准备材料 | 阅读顺序 |
 |---|---|---|
-| 运行网页演示 | 课程包或已有训练输出 | 第 2、3 节 |
-| 核对课程成绩 | 课程包中的 records，无需 GPU 和原图 | 第 2、6 节 |
+| 运行网页演示 | 克隆仓库，安装依赖即可 | 第 2、3 节 |
+| 核对实验指标 | 本地实验记录 records，无需 GPU 和原图 | 第 2、6 节 |
 | 从头训练并评估 | GitHub 源码、指定数据归档、GPU | 第 2、4、5、6 节，再看第 3 节 |
 
-**GitHub 只提供代码和配置。** 仅克隆仓库即可运行单元测试。实际识别需要已训练权重。课程包另含三份分类权重、增强版检测权重、报告、内嵌演示视频的答辩 PPT和逐图结果。请勿将数据、模型或密钥提交到 GitHub。
+**仓库包含三种分类模型和增强版 YOLO11n 的训练权重。** 本地识别无需重新训练、下载原始数据或提供 API 密钥。原始图像、完整实验清单、私有凭证和 API 密钥不随仓库分发。
 
 ## 1. 项目文件目录
 
@@ -40,6 +40,7 @@ EcoSort/
 │   ├── train_det.py              基础版 YOLO11n
 │   ├── boost.sh                  检测扩类、自动标注和增强版训练
 │   ├── capture.py                建立独立场景目录和标注表
+│   ├── restore_models.py         还原权重并校验文件完整性
 │   ├── recognition.py            分类推理和验证集阈值
 │   ├── deepseek_review.py        可选云端复核
 │   └── app.py                    网页交互
@@ -49,15 +50,15 @@ EcoSort/
 │   └── test_*.py                 自动化测试
 ├── web/                          摄像头组件、网页样式和图册模板
 ├── docs/                         数据来源、许可及专项实验说明
-├── artifacts/                    仅课程包提供，存放模型及运行资料
-└── records/                      仅课程包提供，存放划分、指标与预测
+├── artifacts/                    项目权重、校验清单和验证集分数
+└── records/                      本地可选，存放划分、指标与预测
 ```
 
 ## 2. 安装与自检
 
-以下使用 Ubuntu 或 AutoDL 的 JupyterLab 终端。课程训练环境为 Python 3.8.10、PyTorch 2.0.0、torchvision 0.15.1、RTX 4090。正式日志记录的 PyTorch 构建为 cu117。
+以下使用 Ubuntu 或 AutoDL 的 JupyterLab 终端。训练环境为 Python 3.8.10、PyTorch 2.0.0、torchvision 0.15.1、RTX 4090。正式日志记录的 PyTorch 构建为 cu117。
 
-**获取代码。** 首次克隆执行以下命令。已解压课程包时直接进入包内 EcoSort 目录，跳过克隆。已有 AutoDL 仓库时进入原目录，确认无本地冲突后用 `git pull --ff-only origin main` 更新。
+**获取代码。** 首次克隆执行以下命令。已有 AutoDL 仓库时进入原目录，确认无本地冲突后用 `git pull --ff-only origin main` 更新。
 
 ```bash
 cd /root/autodl-tmp
@@ -86,10 +87,25 @@ python tests/run.py unit
 
 ## 3. 启动网页
 
-课程包由启动脚本自动读取 `artifacts/cls` 和 `artifacts/det`。在已有 AutoDL 环境中使用 GitHub 代码时，默认从数据盘的 EcoSort_Data_v2 和 EcoSort_Detection_v2 读取。自定义位置可设置 `ECOSORT_DATA` 和 `ECOSORT_DET`，指向包含 runs 的目录。请保留完整运行目录，分类模型还要读取验证预测来计算门槛。
+在项目根目录启动，默认读取 `artifacts/cls` 和 `artifacts/det`。首次启动时脚本自动合并 ResNet18 和 EfficientNet-B0 的分片，按照 [models.json](artifacts/models.json) 核对四份权重的 SHA-256。请预留至少 65 MB 可用空间，不要单独下载某个分片。只想验证模型文件时执行 `python scripts/restore_models.py`。
 
 ```bash
 bash launch.sh
+```
+
+| 本地模型 | 用途 | 项目文件 |
+|---|---|---|
+| EfficientNet-B0 | 默认单模型四分类 | `efficientnet_b0/best.pth`，首次启动从 3 个分片还原 |
+| ResNet18 | 残差网络基线 | `resnet18/best.pth`，首次启动从 8 个分片还原 |
+| MobileNetV3-Small | 轻量分类 | `mobilenet_v3_small/best.pth` |
+| YOLO11n 增强版 | 多物品检测与定位 | `artifacts/det/runs/boost_*/weights/best.pt` |
+
+分类模型位于 `artifacts/cls/runs/formal/four_*/`。comparison.csv 用于读取模型排名，val_predictions.csv 仅保留验证真值、预测类别与分数，用于还原拒识门槛。请保持文件层级。仅加载来自可信项目的模型文件。
+
+**使用自己训练的权重。** 若已有 AutoDL 训练结果，用下列命令替代上面的启动命令。指定的目录要包含 runs。若要切回仓库权重，请先执行 `unset ECOSORT_DATA ECOSORT_DET`。
+
+```bash
+ECOSORT_DATA=/root/autodl-tmp/EcoSort_Data_v2 ECOSORT_DET=/root/autodl-tmp/EcoSort_Detection_v2 bash launch.sh
 ```
 
 本机打开 http://127.0.0.1:8501 。若服务在 AutoDL 上，在**自己电脑的终端**另开 SSH 隧道，将端口和主机替换成实例登录信息，保持两个终端运行。
@@ -131,7 +147,7 @@ df -h /root/autodl-tmp
 
 Roboflow 选择 YOLOv8 检测格式。前三项也可在下方对应命令中省略 `--archive` 及其路径，使用在线下载，Kaggle 和 Roboflow 需按来源配置凭证。许可与版本差异见[来源记录](docs/sources.md)。
 
-**复现限制。** 有害垃圾包是另外整理的指定归档，包含 1,029 张唯一图片，脚本会核验其哈希。公开数据集整包不能直接改名使用。仓库及课程包未附该原始归档。没有此包时可先运行单元测试、课程包演示和离线核验，无法按下列流程重建相同四分类数据。历史试跑排除记录也会影响划分，增强检测缺少完整逐图入库清单。
+**复现限制。** 有害垃圾包是另外整理的指定归档，包含 1,029 张唯一图片，脚本会核验其哈希。公开数据集整包不能直接改名使用。项目未附该原始归档。缺少归档时仍可运行单元测试和网页演示，无法按下列流程重建相同四分类数据。历史试跑排除记录也会影响划分，增强检测缺少完整逐图入库清单。
 
 ### 4.2 导入、清洗与封存
 
@@ -146,7 +162,7 @@ bash scripts/v2.sh auto
 python scripts/experiment.py --root "$V"
 ```
 
-检查 `$V/metadata/cleaning_summary.json` 和 `$V/splits/split_report.json`。课程记录为 31,241 张原图、31,194 张保留图。排除 9,920 张检测图和 945 张类型不明的电池图后，四分类共 20,329 张。数字仅用于核对版本，勿为匹配数量删图。
+检查 `$V/metadata/cleaning_summary.json` 和 `$V/splits/split_report.json`。本次记录为 31,241 张原图、31,194 张保留图。排除 9,920 张检测图和 945 张类型不明的电池图后，四分类共 20,329 张。数字仅用于核对版本，勿为匹配数量删图。
 
 按 SHA-256 去重，并将感知哈希距离不超过 6 的关联图放在同一组。使用种子 42 按组分层，接近 6∶2∶2。自动映射保留条件标签，关联组也不能保证识别所有同物异角度照片。确认各集合路径、哈希及分组无交叉后执行一次封存。
 
@@ -175,7 +191,7 @@ python scripts/train_cls.py --root "$V" --task four --epochs 35 --batch 16 --wor
 python scripts/train_det.py --root "$V" --epochs 50 --batch 4 --workers 2 --device 0
 ```
 
-增强版使用第 4 节的两个扩展归档和分类训练图生成的自动框。以下命令按课程实验关闭 TACO，先下载教师权重，再明确指定本地目录。单卡建议依次执行，避免重复启动。
+增强版使用第 4 节的两个扩展归档和分类训练图生成的自动框。以下命令按本次实验关闭 TACO，先下载教师权重，再明确指定本地目录。单卡建议依次执行，避免重复启动。
 
 ```bash
 bash scripts/boost.sh check
@@ -183,11 +199,11 @@ bash scripts/boost.sh models
 TACO=0 MODEL_DIR="$ECOSORT_DET/teachers" bash scripts/boost.sh full
 ```
 
-基础版结果在 `$V/runs/formal/yolo11n_*/detect/`，增强版在 `$ECOSORT_DET/runs/boost_*/`。查看 results.csv 和 weights/best.pt。课程包仅附增强版检测权重。
+基础版结果在 `$V/runs/formal/yolo11n_*/detect/`，增强版在 `$ECOSORT_DET/runs/boost_*/`。查看 results.csv 和 weights/best.pt。仓库只提供增强版检测权重，基础版需自行训练。
 
 ## 6. 统一测试与结果核对
 
-**已有课程包。** 无需重新训练。下列命令核对三份分类清单及逐图预测，复算指标，不运行模型。原记录在 `records/splits`、`records/fixed` 和 `records/yolo_v2`。训练与验证清单按训练记录中的有序哈希匹配还原，测试清单来自封存记录。
+**已有实验记录时复算。** 仅克隆代码和模型的用户可跳过这一步。 无需重新训练。下列命令核对三份分类清单及逐图预测，复算指标，不运行模型。原记录在 `records/splits`、`records/fixed` 和 `records/yolo_v2`。训练与验证清单按训练记录中的有序哈希匹配还原，测试清单来自封存记录。
 
 ```bash
 python tests/run.py --help
@@ -220,7 +236,7 @@ python tests/run.py external --root "$V" --device cpu
 
 独立结果在 `evaluation/single` 和 `evaluation/abnormal`。亮度配对、检测图册与本地复核分别用 `python tests/run.py brightness --help`、`gallery --help`、`guarded --help` 查看输入要求。
 
-## 7. 课程实验结果
+## 7. 实验结果
 
 固定测试使用相同的 4,031 张图片。分类结果按拒识前的最高分类别统计。单图耗时在 x86_64 CPU 上预热 5 次后测量，含预处理、前向与 Softmax，不含读取和解码。
 
@@ -238,7 +254,7 @@ EfficientNet-B0 原门槛拒识 10/20 张异常图。增强版 YOLO11n 在 2,065
 |---|---|
 | 归档哈希不一致 | 核对下载版本、格式和文件完整性，保留原件。不要修改校验值绕过检查。 |
 | prepare 提示目标已存在 | 已准备完成则继续 auto 或直接使用封存结果。重新实验需指定新目录，并同步更新 V 和 ECOSORT_DATA。 |
-| 找不到分类或检测权重 | 核对运行目录层级。克隆版不含模型，课程包要完整解压。检查环境变量是否指向旧目录。 |
+| 找不到分类或检测权重 | 核对运行目录层级。运行 `python scripts/restore_models.py`，检查文件完整性。检查环境变量是否指向旧目录。 |
 | 页面无法打开 | 查看启动终端，确认 SSH 隧道两端端口一致。端口冲突时用 `ECOSORT_PORT=8502 bash launch.sh` 并同步修改隧道。 |
 | 云端或自动标注网络超时 | 本地四分类不依赖云端。增强训练先完成教师权重下载，检查网络和剩余磁盘空间。 |
 

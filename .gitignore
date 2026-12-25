@@ -31,7 +31,7 @@ secrets*
 
 .idea/
 
-# 课程提交包仅在本地装配，避免提交预测、图片和权重。
+# 已纳入版本控制的模型继续同步，忽略本地还原的权重及新实验输出。
 /artifacts/
 /records/
 /presentation/

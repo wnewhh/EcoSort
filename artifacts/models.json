@@ -1,0 +1,18 @@
+{
+  "cls/runs/formal/four_20261217_010652_285279/efficientnet_b0/best.pth": {
+    "sha256": "ff946bef35f9599e1d00ca99f8098cfaaa6a58957795291e91e91868b70eafc4",
+    "parts": 3
+  },
+  "cls/runs/formal/four_20261217_010652_285279/mobilenet_v3_small/best.pth": {
+    "sha256": "7e46b2c5ae11c16256174604623112520450012f42df08303d1e096e1fb9d52a",
+    "parts": 0
+  },
+  "cls/runs/formal/four_20261217_010652_285279/resnet18/best.pth": {
+    "sha256": "96c7d697ab45826b1208c7bb492016379733b043f0d1ba7646e9b36cda79a25f",
+    "parts": 8
+  },
+  "det/runs/boost_20261217_155303_20261217_155405_472644/weights/best.pt": {
+    "sha256": "ae97336382c3d1e104a67331ee4a75e163a2f791bbef9e920a4adb46c7618f6a",
+    "parts": 0
+  }
+}
