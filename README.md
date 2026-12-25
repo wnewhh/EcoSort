@@ -58,4 +58,4 @@ python tests/run.py external --root "$V" --captures "$D/self_collected" --device
 
 独立图片按 single/{recyclable,hazardous,wet,dry} 和 abnormal/{non_waste,no_subject,ambiguous} 组织，填写 scenes.csv。检测图册、亮度配对和复核参数分别用 `python tests/run.py gallery --help`、`brightness --help` 和 `guarded --help` 查看。勿用测试结果调参。
 
-分类基于 [TorchVision](https://github.com/pytorch/vision)，检测基于 [Ultralytics](https://github.com/ultralytics/ultralytics)，训练框辅助标注使用 Grounding DINO 与 SAM。项目实现了清洗分组、上海规则、训练对比、拒识、复核和网页交互。
+分类基于 [TorchVision](https://github.com/pytorch/vision)，检测基于 [Ultralytics](https://github.com/ultralytics/ultralytics)，训练框辅助标注使用 [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO) 与 [SAM](https://github.com/facebookresearch/segment-anything)。项目实现了清洗分组、上海规则、训练对比、拒识、复核和网页交互。
